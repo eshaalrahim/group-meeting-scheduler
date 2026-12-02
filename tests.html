@@ -85,6 +85,26 @@ test('form defaults pass', () => {
     end:'2026-12-11', startHour:9, endHour:21, members:'Ana\nSam'});
   eq(r.errors, {}); eq(r.meeting.days, 5); eq(r.meeting.id.length, 6); });
 
+const M2 = {...M, days:1, startHour:9, endHour:12};  // 3 boxes
+const rs = [{who:0, bits:[true, true, false]},
+            {who:1, bits:[true, true, true]}];
+test('tally counts and names', () => {
+  const t = GMS.tally(M2, rs);
+  eq(t.counts, [2, 2, 1]); eq(t.freeBy[2], ['Sam']); });
+test('best times merge equal neighbors', () =>
+  eq(GMS.bestTimes(M2, rs)[0], {date:'2026-12-07', startHour:9,
+    endHour:11, free:['Ana', 'Sam'], missing:['Priya']}));
+test('no one free gives no best times', () =>
+  eq(GMS.bestTimes(M2, []), []));
+test('best times ranked by people, then length, and capped', () => {
+  const m = {...M, days:2, startHour:9, endHour:12};   // 6 boxes
+  const r = [{who:0, bits:[true, false, true,  true, true, true]},
+             {who:1, bits:[false, false, true, true, true, false]}];
+  const best = GMS.bestTimes(m, r, 2);
+  eq(best.length, 2);
+  eq(best.map(b => [b.date, b.startHour, b.endHour, b.free.length]),
+     [['2026-12-08', 9, 11, 2], ['2026-12-07', 11, 12, 2]]); });
+
 function run() {
   GMS = document.getElementById('app').contentWindow.GMS;
   const list = document.getElementById('results');

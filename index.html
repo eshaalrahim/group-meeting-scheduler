@@ -99,7 +99,7 @@ hr.split { border: 0; border-top: 2px dashed var(--line); margin: 24px 0 16px; }
 .cell.sel { outline: 3px solid var(--cyan); outline-offset: 1px; }
 .counter { color: var(--muted); }
 
-.status { font: 700 18px/1.3 var(--f-head); margin: 0 0 4px; }
+.status { font: 700 18px/1.3 var(--f-body); margin: 0 0 4px; }
 .status .wait { color: var(--gold); }
 .legend { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; margin: 0 0 10px; flex-wrap: wrap; }
 .legend .ramp { width: 120px; height: 12px;
@@ -112,7 +112,7 @@ hr.split { border: 0; border-top: 2px dashed var(--line); margin: 24px 0 16px; }
 .best li.everyone { border-left-color: var(--gold); }
 .best .when { font-weight: 700; }
 .best .who { color: var(--muted); font-size: 14px; }
-.best .num { margin-left: auto; font: 700 18px/1 var(--f-head); color: var(--soft-pink); white-space: nowrap; }
+.best .num { margin-left: auto; font: 800 18px/1 var(--f-body); color: var(--soft-pink); white-space: nowrap; }
 .errlist { margin: 10px 0 0; padding-left: 20px; color: var(--bad); }
 footer.foot { color: var(--dim); font-size: 13px; text-align: center; }
 @media (max-width: 560px) {
@@ -300,7 +300,35 @@ const GMS = (() => {
       startHour: sh, endHour: eh, members } };
   }
 
-  return { LinkError, BROKEN, OTHER_MEETING, LIMITS, addDays, dateList, hoursPerDay,
+  // --- results ---
+  function tally(m, replies) {
+    const n = slotCount(m);
+    const freeBy = Array.from({ length: n }, () => []);
+    for (const r of replies) r.bits.forEach((on, i) => { if (on) freeBy[i].push(m.members[r.who]); });
+    return { counts: freeBy.map(f => f.length), freeBy };
+  }
+  // Joins back-to-back hours with the same free people into one block, then
+  // ranks blocks: most people free, then longest, then earliest.
+  function bestTimes(m, replies, limit = 5) {
+    const { freeBy } = tally(m, replies), per = hoursPerDay(m), dates = dateList(m);
+    const blocks = [];
+    dates.forEach((date, day) => {
+      let r = 0;
+      while (r < per) {
+        const free = freeBy[day * per + r], key = free.join('\n');
+        let end = r + 1;
+        while (end < per && freeBy[day * per + end].join('\n') === key) end++;
+        if (free.length) blocks.push({ date, startHour: m.startHour + r, endHour: m.startHour + end,
+          free, missing: m.members.filter(x => !free.includes(x)), order: day * per + r });
+        r = end;
+      }
+    });
+    blocks.sort((a, b) => b.free.length - a.free.length ||
+      (b.endHour - b.startHour) - (a.endHour - a.startHour) || a.order - b.order);
+    return blocks.slice(0, limit).map(({ order, ...b }) => b);
+  }
+
+  return { LinkError, BROKEN, tally, bestTimes, OTHER_MEETING, LIMITS, addDays, dateList, hoursPerDay,
     slotCount, encodeMeeting, decodeMeeting, encodeBits, decodeBits, buildHash,
     parseHash, readPastedLinks, mergeReplies, validateForm, parseYmd, toYmd };
 })();
@@ -524,9 +552,84 @@ function viewReplyReady(who) {
 }
 
 /* ---------- Results ---------- */
-function viewResults() {
-  show(win('results', '--pink', h('h2', { text: state.meeting.name }),
-    h('p', { class: 'sub', text: 'Results are coming in the next step.' })));
+function viewResults(flash) {
+  const m = state.meeting, total = m.members.length;
+  const replied = new Set(state.replies.map(r => r.who));
+  const waiting = m.members.filter((_, i) => !replied.has(i));
+  if (state.replies.length) setHash(GMS.buildHash(m, state.replies));
+
+  // Status: who replied, who the group is waiting on.
+  const status = h('p', { class: 'status' }, `${replied.size} of ${total} replied`,
+    waiting.length ? h('span', { class: 'wait', text: ` · Waiting on: ${waiting.join(', ')}` })
+                   : h('span', { class: 'wait', text: ' · Everyone’s in!' }));
+
+  // Paste box for reply links.
+  const box = h('textarea', { placeholder: 'Paste reply links from the group chat here. Several at once is fine.',
+    'aria-label': 'Reply links', style: 'min-height:90px' });
+  const add = () => {
+    const got = GMS.readPastedLinks(box.value, m);
+    state.replies = GMS.mergeReplies(state.replies, got.replies);
+    const found = got.replies.length;
+    viewResults({ errors: got.errors,
+      ok: found ? `Added ${found} repl${found === 1 ? 'y' : 'ies'}.` :
+        got.errors.length ? '' : 'No reply links found in that text.' });
+  };
+  const feedback = flash ? [
+    flash.ok ? h('p', { class: 'hint', role: 'status', text: flash.ok }) : null,
+    flash.errors?.length ? h('ul', { class: 'errlist', role: 'alert' },
+      flash.errors.map(e => h('li', { text: e }))) : null] : [];
+
+  // Best times.
+  const best = GMS.bestTimes(m, state.replies);
+  const bestList = best.length
+    ? h('ol', { class: 'best' }, best.map(b => h('li', { class: b.missing.length ? '' : 'everyone' },
+        h('div', {},
+          h('div', { class: 'when', text: `${longDate(b.date)} · ${hourLabel(b.startHour)}–${hourLabel(b.endHour)}` }),
+          h('div', { class: 'who', text: b.missing.length ? `Missing: ${b.missing.join(', ')}` : 'Everyone can make it' })),
+        h('span', { class: 'num', text: `${b.free.length}/${total}` }))))
+    : h('p', { class: 'hint', text: 'No free hours yet. Paste some reply links above.' });
+
+  // Heat grid: darker pink = more people free, gold outline = everyone.
+  const { freeBy } = GMS.tally(m, state.replies), per = GMS.hoursPerDay(m), dates = GMS.dateList(m);
+  const g = buildGrid(m, {});
+  const detail = h('p', { class: 'detail', 'aria-live': 'polite', text: 'Tap a box to see who’s free.' });
+  g.cells.forEach((cell, i) => {
+    const k = freeBy[i].length, p = Math.round(k / total * 100);
+    cell.classList.add('heat');
+    cell.style.setProperty('--p', `${p}%`);
+    cell.classList.toggle('dark', p >= 55);
+    cell.classList.toggle('all', k === total);
+    if (k) cell.textContent = k;
+    const day = Math.floor(i / per), hr = m.startHour + i % per;
+    const missing = m.members.filter(x => !freeBy[i].includes(x));
+    const text = `${longDate(dates[day])}, ${hourLabel(hr)}–${hourLabel(hr + 1)}: ` +
+      (k ? `${freeBy[i].join(', ')} free` : 'nobody free') +
+      (k && missing.length ? ` · Missing: ${missing.join(', ')}` : '');
+    cell.setAttribute('aria-label', text);
+    const pick = () => {
+      g.cells.forEach(c => c.classList.remove('sel'));
+      cell.classList.add('sel'); detail.textContent = text;
+    };
+    cell.addEventListener('click', pick);
+    cell.addEventListener('mouseenter', pick);
+  });
+
+  show(
+    win('results', '--pink',
+      h('h2', { text: m.name }), h('p', { class: 'sub', text: meetingSummary(m) }),
+      status,
+      h('label', { text: 'Add replies' }), box, ...feedback,
+      h('div', { class: 'actions', style: 'margin-top:12px' },
+        h('button', { class: 'btn', type: 'button', text: 'Add replies', onclick: add }))),
+    win('best times', '--gold', bestList),
+    win('everyone’s hours', '--cyan',
+      h('div', { class: 'legend' }, h('span', { text: 'fewer free' }), h('span', { class: 'ramp' }),
+        h('span', { text: 'more free' }), h('span', { class: 'allkey' }), h('span', { text: 'everyone' })),
+      g.node, detail),
+    win('nudge the group', '--pink',
+      h('p', { text: 'Still waiting on people? Re-share the invite link in the chat.' }),
+      copyRow(pageUrl(GMS.buildHash(m, []))),
+      h('p', { class: 'hint', text: 'Bookmark this page to keep these results. They live in the link.' })));
 }
 
 /* ---------- Routing ---------- */
