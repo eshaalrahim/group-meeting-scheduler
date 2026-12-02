@@ -1,0 +1,667 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Group Meeting Scheduler</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&display=swap">
+<style>
+:root {
+  --bg: #0b0920; --panel: #191540; --panel2: #221d52; --line: #3b3480;
+  --ink: #f4f1ff; --muted: #a9a2dc; --dim: #6f68a8;
+  --pink: #ff5cc8; --soft-pink: #ffb8dc; --cyan: #4de1ff; --gold: #ffd84d;
+  --bad: #ff6b7f;
+  --f-head: "Pixelify Sans", ui-rounded, system-ui, sans-serif;
+  --f-body: system-ui, -apple-system, "Segoe UI", sans-serif;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; min-height: 100vh; color: var(--ink); font: 16px/1.5 var(--f-body);
+  background:
+    radial-gradient(900px 500px at 10% -10%, #2a1f6b55, transparent 60%),
+    radial-gradient(700px 400px at 100% 0%, #ff5cc822, transparent 60%),
+    var(--bg);
+}
+.wrap { max-width: 980px; margin: 0 auto; padding: 24px 16px 64px; }
+header.top { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 24px; }
+.logo { font: 700 clamp(26px, 5vw, 38px)/1 var(--f-head); letter-spacing: .02em; margin: 0;
+  color: var(--ink); text-shadow: 3px 3px 0 var(--pink); text-decoration: none; }
+.tag { color: var(--muted); font-size: 15px; }
+
+.win { background: var(--panel); border: 2px solid var(--line); box-shadow: 6px 6px 0 #000;
+  margin: 0 0 24px; }
+.win-bar { display: flex; align-items: center; gap: 8px; padding: 6px 12px;
+  font: 700 15px/1.2 var(--f-head); letter-spacing: .04em; text-transform: lowercase;
+  color: var(--wc, var(--pink)); border-bottom: 2px solid var(--wc, var(--pink));
+  background: color-mix(in srgb, var(--wc, var(--pink)) 22%, var(--panel)); }
+.win-bar::before { content: ""; width: 10px; height: 10px; background: var(--wc, var(--pink));
+  box-shadow: 14px 0 0 var(--line), 28px 0 0 var(--line); margin-right: 32px; }
+.win-body { padding: 20px; }
+h2 { font: 700 26px/1.15 var(--f-head); margin: 0 0 4px; }
+.sub { color: var(--muted); margin: 0 0 16px; }
+.hint { color: var(--muted); font-size: 14px; margin: 6px 0 0; }
+
+label { display: block; font-weight: 600; margin: 16px 0 6px; }
+label:first-child { margin-top: 0; }
+input, select, textarea { width: 100%; font: inherit; color: var(--ink); background: #0f0c2a;
+  border: 2px solid var(--line); padding: 10px 12px; border-radius: 0; }
+textarea { min-height: 120px; resize: vertical; }
+input:focus, select:focus, textarea:focus, button:focus-visible {
+  outline: none; border-color: var(--cyan); box-shadow: 0 0 0 3px #4de1ff40; }
+.pair { display: flex; gap: 10px; align-items: center; }
+.pair > span { color: var(--muted); }
+.pair > input, .pair > select { flex: 1; min-width: 0; }
+.err { color: var(--bad); font-size: 14px; margin: 6px 0 0; }
+.err:empty { display: none; }
+.notice { border: 2px solid var(--bad); background: #ff6b7f1a; padding: 10px 14px; margin: 0 0 20px; }
+
+.btn { font: 700 16px/1 var(--f-body); color: #1a0b22; background: var(--pink);
+  border: 2px solid #000; padding: 12px 18px; cursor: pointer; box-shadow: 4px 4px 0 #000;
+  transition: transform .05s, box-shadow .05s; }
+.btn:hover { background: var(--soft-pink); }
+.btn:active { transform: translate(3px, 3px); box-shadow: 1px 1px 0 #000; }
+.btn.ghost { background: transparent; color: var(--ink); border-color: var(--line); box-shadow: none; }
+.btn.ghost:hover { border-color: var(--cyan); color: var(--cyan); }
+.btn.small { padding: 6px 10px; font-size: 13px; }
+.actions { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin-top: 20px; }
+
+.copyrow { display: flex; gap: 10px; margin-top: 12px; }
+.copyrow input { font: 14px/1.3 ui-monospace, Menlo, monospace; color: var(--cyan); }
+.copyrow .btn { flex: none; }
+
+.chips { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
+.chip { font: 600 16px/1 var(--f-body); color: var(--ink); background: var(--panel2);
+  border: 2px solid var(--line); padding: 10px 16px; cursor: pointer; }
+.chip:hover { border-color: var(--cyan); color: var(--cyan); }
+.chip.done::after { content: " ✓"; color: var(--cyan); }
+hr.split { border: 0; border-top: 2px dashed var(--line); margin: 24px 0 16px; }
+
+.gridwrap { overflow-x: auto; padding-bottom: 6px; }
+.grid { display: grid; gap: 4px; min-width: min-content; user-select: none; -webkit-user-select: none; }
+.dayhead { text-align: center; padding: 2px 0 6px; }
+.dayhead b { display: block; font: 700 15px/1.2 var(--f-head); }
+.dayhead span { color: var(--muted); font-size: 13px; }
+.dayhead .btn { margin-top: 6px; width: 100%; }
+.hour { position: sticky; left: 0; z-index: 1; background: var(--panel); color: var(--muted);
+  font-size: 13px; text-align: right; padding-right: 8px; align-self: center; }
+.corner { position: sticky; left: 0; z-index: 1; background: var(--panel); }
+.cell { height: 38px; min-width: 52px; border: 0; padding: 0; cursor: pointer;
+  background: var(--panel2); box-shadow: inset 0 0 0 1px #ffffff10; color: var(--ink);
+  font: 700 14px/1 var(--f-body); }
+/* Only the reply grid captures touches (for drag); the results grid still scrolls. */
+.grid.edit .cell { touch-action: none; }
+.cell:hover { box-shadow: inset 0 0 0 2px var(--dim); }
+.cell.on { background: var(--cyan); box-shadow: inset 0 0 0 1px #00000030, 0 0 10px #4de1ff55; }
+.cell.heat { background: color-mix(in srgb, var(--pink) var(--p), var(--panel2)); cursor: pointer; }
+.cell.heat.dark { color: #1a0b22; }
+.cell.all { box-shadow: inset 0 0 0 3px var(--gold); }
+.cell.sel { outline: 3px solid var(--cyan); outline-offset: 1px; }
+.counter { color: var(--muted); }
+
+.status { font: 700 18px/1.3 var(--f-body); margin: 0 0 4px; }
+.status .wait { color: var(--gold); }
+.legend { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; margin: 0 0 10px; flex-wrap: wrap; }
+.legend .ramp { width: 120px; height: 12px;
+  background: linear-gradient(90deg, var(--panel2), var(--pink)); border: 1px solid var(--line); }
+.legend .allkey { width: 14px; height: 14px; box-shadow: inset 0 0 0 3px var(--gold); background: var(--pink); }
+.detail { min-height: 1.5em; margin: 12px 0 0; color: var(--ink); }
+.best { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.best li { display: flex; gap: 14px; align-items: center; background: var(--panel2);
+  border-left: 4px solid var(--pink); padding: 10px 14px; }
+.best li.everyone { border-left-color: var(--gold); }
+.best .when { font-weight: 700; }
+.best .who { color: var(--muted); font-size: 14px; }
+.best .num { margin-left: auto; font: 800 18px/1 var(--f-body); color: var(--soft-pink); white-space: nowrap; }
+.errlist { margin: 10px 0 0; padding-left: 20px; color: var(--bad); }
+footer.foot { color: var(--dim); font-size: 13px; text-align: center; }
+@media (max-width: 560px) {
+  .win-body { padding: 14px; }
+  .copyrow { flex-direction: column; }
+  .best li { flex-wrap: wrap; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="logo" href="./">group meeting scheduler</a>
+    <span class="tag">find a time your whole group is free</span>
+  </header>
+  <main id="app"></main>
+  <footer class="foot">Everything lives in the links. Nothing is sent to a server.</footer>
+</div>
+<script>
+/* ---------- Pure logic: links, dates, validation (tested in tests.html) ---------- */
+const GMS = (() => {
+  const BROKEN = 'That link looks broken. Ask them to copy it again.';
+  const OTHER_MEETING = 'That reply is for a different meeting.';
+  const LIMITS = { name: 60, member: 40, minMembers: 2, maxMembers: 20, maxDays: 14 };
+
+  class LinkError extends Error {
+    constructor(message = BROKEN) { super(message); this.name = 'LinkError'; }
+  }
+
+  // --- base64url <-> bytes ---
+  function bytesToB64(bytes) {
+    let s = '';
+    for (const b of bytes) s += String.fromCharCode(b);
+    return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  function b64ToBytes(str) {
+    if (!/^[A-Za-z0-9_-]*$/.test(str)) throw new LinkError();
+    const b64 = str.replace(/-/g, '+').replace(/_/g, '/');
+    let bin;
+    try { bin = atob(b64 + '='.repeat((4 - b64.length % 4) % 4)); }
+    catch (e) { throw new LinkError(); }
+    return Uint8Array.from(bin, c => c.charCodeAt(0));
+  }
+
+  // --- dates (local calendar math; noon avoids daylight-saving edges) ---
+  const pad = n => String(n).padStart(2, '0');
+  function parseYmd(ymd) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd || '');
+    if (!m) return null;
+    const [y, mo, d] = [+m[1], +m[2], +m[3]];
+    const dt = new Date(y, mo - 1, d, 12);
+    if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d) return null;
+    return dt;
+  }
+  function toYmd(dt) {
+    return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`;
+  }
+  function addDays(ymd, n) {
+    const dt = parseYmd(ymd);
+    return toYmd(new Date(dt.getFullYear(), dt.getMonth(), dt.getDate() + n, 12));
+  }
+  function daysBetween(a, b) {
+    const ua = Date.UTC(a.getFullYear(), a.getMonth(), a.getDate());
+    const ub = Date.UTC(b.getFullYear(), b.getMonth(), b.getDate());
+    return Math.round((ub - ua) / 864e5);
+  }
+  const dateList = m => Array.from({ length: m.days }, (_, i) => addDays(m.start, i));
+  const hoursPerDay = m => m.endHour - m.startHour;
+  const slotCount = m => m.days * hoursPerDay(m);
+
+  // --- meeting ---
+  function cleanMeeting(o) {
+    const ok = o && o.v === 1 &&
+      typeof o.id === 'string' && /^[a-z0-9]{6}$/.test(o.id) &&
+      typeof o.name === 'string' && o.name.trim() && o.name.length <= LIMITS.name &&
+      parseYmd(o.start) &&
+      Number.isInteger(o.days) && o.days >= 1 && o.days <= LIMITS.maxDays &&
+      Number.isInteger(o.startHour) && Number.isInteger(o.endHour) &&
+      o.startHour >= 0 && o.endHour <= 24 && o.startHour < o.endHour &&
+      Array.isArray(o.members) &&
+      o.members.length >= LIMITS.minMembers && o.members.length <= LIMITS.maxMembers &&
+      o.members.every(n => typeof n === 'string' && n.trim() && n.length <= LIMITS.member) &&
+      new Set(o.members.map(n => n.toLowerCase())).size === o.members.length;
+    if (!ok) throw new LinkError();
+    return { v: 1, id: o.id, name: o.name, start: o.start, days: o.days,
+      startHour: o.startHour, endHour: o.endHour, members: o.members.slice() };
+  }
+  function encodeMeeting(m) {
+    return bytesToB64(new TextEncoder().encode(JSON.stringify(cleanMeeting(m))));
+  }
+  function decodeMeeting(str) {
+    let obj;
+    try { obj = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(b64ToBytes(str))); }
+    catch (e) { throw new LinkError(); }
+    return cleanMeeting(obj);
+  }
+
+  // --- availability bits: 8 boxes per byte, first box in the high bit ---
+  function encodeBits(bits) {
+    const bytes = new Uint8Array(Math.ceil(bits.length / 8));
+    bits.forEach((on, i) => { if (on) bytes[i >> 3] |= 0x80 >> (i & 7); });
+    return bytesToB64(bytes);
+  }
+  function decodeBits(str, n) {
+    const bytes = b64ToBytes(str);
+    if (bytes.length !== Math.ceil(n / 8)) throw new LinkError();
+    return Array.from({ length: n }, (_, i) => (bytes[i >> 3] & (0x80 >> (i & 7))) !== 0);
+  }
+
+  // --- whole links ---
+  function buildHash(meeting, replies) {
+    return '#m=' + encodeMeeting(meeting) +
+      replies.map(r => `&r=${r.who}.${encodeBits(r.bits)}` +
+        (r.t ? `.${r.t.toString(36)}` : '')).join('');
+  }
+  // One reply per person: the one made most recently wins (t = seconds when
+  // the reply link was made); with equal times, the one pasted last wins.
+  function mergeReplies(oldReplies, newReplies) {
+    const byWho = new Map();
+    for (const r of [...oldReplies, ...newReplies]) {
+      const have = byWho.get(r.who);
+      if (!have || (r.t || 0) >= (have.t || 0)) byWho.set(r.who, r);
+    }
+    return [...byWho.values()].sort((a, b) => a.who - b.who);
+  }
+  function parseHash(hash) {
+    const parts = String(hash || '').replace(/^#/, '').split('&');
+    if (!parts[0].startsWith('m=')) throw new LinkError();
+    const meeting = decodeMeeting(parts[0].slice(2));
+    const n = slotCount(meeting);
+    const replies = parts.slice(1).map(p => {
+      const m = /^r=(\d+)\.([A-Za-z0-9_-]*)(?:\.([0-9a-z]{1,10}))?$/.exec(p);
+      if (!m) throw new LinkError();
+      const who = +m[1];
+      if (who >= meeting.members.length) throw new LinkError();
+      const reply = { who, bits: decodeBits(m[2], n) };
+      if (m[3]) reply.t = parseInt(m[3], 36);
+      return reply;
+    });
+    return { meeting, replies: mergeReplies([], replies) };
+  }
+  function readPastedLinks(text, meeting) {
+    const replies = [], errors = [];
+    const found = String(text || '').match(/#m=[A-Za-z0-9_\-.&=]+/g) || [];
+    for (const raw of found) {
+      const hash = raw.replace(/[.]+$/, '');   // drop a sentence-ending period
+      try {
+        const got = parseHash(hash);
+        if (got.meeting.id !== meeting.id) { errors.push(OTHER_MEETING); continue; }
+        replies.push(...got.replies);
+      } catch (e) {
+        if (e.name !== 'LinkError') throw e;
+        errors.push(e.message);
+      }
+    }
+    return { replies: mergeReplies([], replies), errors };
+  }
+
+  // --- create form ---
+  function makeId() {
+    const abc = 'abcdefghijklmnopqrstuvwxyz0123456789';
+    return Array.from(crypto.getRandomValues(new Uint8Array(6)), b => abc[b % 36]).join('');
+  }
+  function validateForm(f) {
+    const errors = {};
+    const name = String(f.name || '').trim();
+    if (!name) errors.name = 'Give the meeting a name.';
+    else if (name.length > LIMITS.name) errors.name = `Keep the name under ${LIMITS.name} characters.`;
+
+    const s = parseYmd(f.start), e = parseYmd(f.end);
+    const days = s && e ? daysBetween(s, e) + 1 : 0;
+    if (!s || !e) errors.dates = 'Pick a start and an end date.';
+    else if (days < 1) errors.dates = 'The end date has to be on or after the start date.';
+    else if (days > LIMITS.maxDays) errors.dates = `Pick ${LIMITS.maxDays} days or fewer.`;
+
+    const sh = Number(f.startHour), eh = Number(f.endHour);
+    if (!Number.isInteger(sh) || !Number.isInteger(eh) || sh < 0 || eh > 24 || sh >= eh)
+      errors.hours = 'The start hour has to be before the end hour.';
+
+    const members = String(f.members || '').split('\n').map(x => x.trim()).filter(Boolean);
+    const lower = members.map(x => x.toLowerCase());
+    if (members.length < LIMITS.minMembers)
+      errors.members = 'Add at least 2 people, one name per line.';
+    else if (members.length > LIMITS.maxMembers)
+      errors.members = `Up to ${LIMITS.maxMembers} people per meeting.`;
+    else if (new Set(lower).size !== members.length)
+      errors.members = 'Each name can only appear once.';
+    else if (members.some(x => x.length > LIMITS.member))
+      errors.members = `Keep each name under ${LIMITS.member} characters.`;
+
+    if (Object.keys(errors).length) return { meeting: null, errors };
+    return { errors, meeting: { v: 1, id: makeId(), name, start: f.start, days,
+      startHour: sh, endHour: eh, members } };
+  }
+
+  // --- results ---
+  function tally(m, replies) {
+    const n = slotCount(m);
+    const freeBy = Array.from({ length: n }, () => []);
+    for (const r of replies) r.bits.forEach((on, i) => { if (on) freeBy[i].push(m.members[r.who]); });
+    return { counts: freeBy.map(f => f.length), freeBy };
+  }
+  // Joins back-to-back hours with the same free people into one block, then
+  // ranks blocks: most people free, then longest, then earliest.
+  function bestTimes(m, replies, limit = 5) {
+    const { freeBy } = tally(m, replies), per = hoursPerDay(m), dates = dateList(m);
+    const blocks = [];
+    dates.forEach((date, day) => {
+      let r = 0;
+      while (r < per) {
+        const free = freeBy[day * per + r], key = free.join('\n');
+        let end = r + 1;
+        while (end < per && freeBy[day * per + end].join('\n') === key) end++;
+        if (free.length) blocks.push({ date, startHour: m.startHour + r, endHour: m.startHour + end,
+          free, missing: m.members.filter(x => !free.includes(x)), order: day * per + r });
+        r = end;
+      }
+    });
+    blocks.sort((a, b) => b.free.length - a.free.length ||
+      (b.endHour - b.startHour) - (a.endHour - a.startHour) || a.order - b.order);
+    return blocks.slice(0, limit).map(({ order, ...b }) => b);
+  }
+
+  return { LinkError, BROKEN, tally, bestTimes, OTHER_MEETING, LIMITS, addDays, dateList, hoursPerDay,
+    slotCount, encodeMeeting, decodeMeeting, encodeBits, decodeBits, buildHash,
+    parseHash, readPastedLinks, mergeReplies, validateForm, parseYmd, toYmd };
+})();
+window.GMS = GMS;
+</script>
+<script>
+/* ---------- Screens ---------- */
+const app = document.getElementById('app');
+const state = { meeting: null, replies: [], who: null, bits: null, notice: '' };
+
+function h(tag, props, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v == null || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k === 'text') el.textContent = v;
+    else if (k === 'style') el.style.cssText = v;
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const kid of kids.flat()) {
+    if (kid == null || kid === false) continue;
+    el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  }
+  return el;
+}
+const win = (title, color, ...body) =>
+  h('section', { class: 'win', style: `--wc: var(${color})` },
+    h('div', { class: 'win-bar', text: title }), h('div', { class: 'win-body' }, ...body));
+const show = (...nodes) => { app.replaceChildren(...nodes); window.scrollTo(0, 0); };
+
+const hourLabel = hr => { const x = hr % 24; return `${x % 12 || 12}${x < 12 ? 'am' : 'pm'}`; };
+const dateObj = ymd => GMS.parseYmd(ymd);
+const dayName = ymd => dateObj(ymd).toLocaleDateString('en-US', { weekday: 'short' });
+const shortDate = ymd => dateObj(ymd).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+const longDate = ymd => `${dayName(ymd)} ${shortDate(ymd)}`;
+function meetingSummary(m) {
+  const dates = GMS.dateList(m);
+  const span = m.days === 1 ? longDate(dates[0]) : `${longDate(dates[0])} – ${longDate(dates[m.days - 1])}`;
+  return `${span} · ${hourLabel(m.startHour)}–${hourLabel(m.endHour)}`;
+}
+const pageUrl = hash => location.href.split('#')[0] + hash;
+function setHash(hash) { history.replaceState(null, '', hash || location.pathname + location.search); }
+
+function copyRow(link) {
+  const input = h('input', { value: link, readonly: true, 'aria-label': 'Link', onfocus: e => e.target.select() });
+  const btn = h('button', { class: 'btn', type: 'button', text: 'Copy' });
+  btn.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(link); }
+    catch (e) { input.select(); document.execCommand('copy'); }
+    btn.textContent = 'Copied!';
+    setTimeout(() => { btn.textContent = 'Copy'; }, 1500);
+  });
+  return h('div', { class: 'copyrow' }, input, btn);
+}
+
+/* Grid shared by the reply screen (edit) and the results screen (heat). */
+function buildGrid(m, opts) {
+  const dates = GMS.dateList(m), per = GMS.hoursPerDay(m);
+  const grid = h('div', { class: 'grid', role: 'grid', 'aria-label': 'Hours by date',
+    style: `grid-template-columns: 56px repeat(${m.days}, minmax(52px, 1fr))` });
+  const cells = [];
+  grid.append(h('div', { class: 'corner' }));
+  dates.forEach((d, day) => grid.append(h('div', { class: 'dayhead' },
+    h('b', { text: dayName(d) }), h('span', { text: shortDate(d) }),
+    opts.onDay ? h('button', { class: 'btn ghost small', type: 'button', text: 'all day',
+      'aria-label': `Free all day on ${longDate(d)}`, title: 'Free all day',
+      onclick: () => opts.onDay(day) }) : null)));
+  for (let r = 0; r < per; r++) {
+    grid.append(h('div', { class: 'hour', text: hourLabel(m.startHour + r) }));
+    for (let day = 0; day < m.days; day++) {
+      const i = day * per + r;
+      const cell = h('button', { class: 'cell', type: 'button', 'data-i': i,
+        'aria-label': `${longDate(dates[day])}, ${hourLabel(m.startHour + r)} to ${hourLabel(m.startHour + r + 1)}` });
+      cells[i] = cell;
+      grid.append(cell);
+    }
+  }
+  return { node: h('div', { class: 'gridwrap' }, grid), grid, cells };
+}
+
+/* ---------- Create ---------- */
+function viewCreate() {
+  const tomorrow = GMS.addDays(GMS.toYmd(new Date()), 1);
+  const hourOpts = (from, to, sel) => Array.from({ length: to - from + 1 }, (_, k) => from + k)
+    .map(x => h('option', { value: x, selected: x === sel, text: hourLabel(x) }));
+  const f = {
+    name: h('input', { id: 'f-name', maxlength: GMS.LIMITS.name, placeholder: 'Project sync', autocomplete: 'off' }),
+    start: h('input', { id: 'f-start', type: 'date', value: tomorrow }),
+    end: h('input', { id: 'f-end', type: 'date', value: GMS.addDays(tomorrow, 4) }),
+    startHour: h('select', { id: 'f-sh', 'aria-label': 'From' }, hourOpts(0, 23, 9)),
+    endHour: h('select', { id: 'f-eh', 'aria-label': 'To' }, hourOpts(1, 24, 21)),
+    members: h('textarea', { id: 'f-members', placeholder: 'Ana\nSam\nPriya' }),
+  };
+  const errs = { name: h('p', { class: 'err' }), dates: h('p', { class: 'err' }),
+    hours: h('p', { class: 'err' }), members: h('p', { class: 'err' }) };
+  const form = h('form', { novalidate: true },
+    h('label', { for: 'f-name', text: 'Meeting name' }), f.name, errs.name,
+    h('label', { for: 'f-start', text: 'Dates' }),
+    h('div', { class: 'pair' }, f.start, h('span', { text: 'to' }), f.end), errs.dates,
+    h('label', { for: 'f-sh', text: 'Hours to consider' }),
+    h('div', { class: 'pair' }, f.startHour, h('span', { text: 'to' }), f.endHour), errs.hours,
+    h('label', { for: 'f-members', text: 'Who’s in the group?' }), f.members,
+    h('p', { class: 'hint', text: 'One name per line. Include yourself.' }), errs.members,
+    h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'submit', text: 'Create invite link' })));
+  form.addEventListener('submit', e => {
+    e.preventDefault();
+    const res = GMS.validateForm(Object.fromEntries(Object.entries(f).map(([k, el]) => [k, el.value])));
+    for (const k in errs) errs[k].textContent = res.errors[k] || '';
+    if (res.meeting) viewInviteReady(res.meeting);
+    else form.querySelector('.err:not(:empty)')?.previousElementSibling?.focus?.();
+  });
+  const notice = state.notice ? h('p', { class: 'notice', role: 'alert', text: state.notice }) : null;
+  state.notice = '';
+  show(win('new meeting', '--pink', notice,
+    h('h2', { text: 'Find a time that works' }),
+    h('p', { class: 'sub', text: 'Set up the meeting, send one link to the group chat, and see when everyone is free.' }),
+    form));
+  f.name.focus();
+}
+
+function viewInviteReady(m) {
+  state.meeting = m; state.replies = [];
+  const hash = GMS.buildHash(m, []);
+  setHash(hash);
+  show(win('invite ready', '--cyan',
+    h('h2', { text: m.name }), h('p', { class: 'sub', text: meetingSummary(m) }),
+    h('p', { text: 'Post this link in your group chat. Everyone opens it, picks their name, and marks when they’re free.' }),
+    copyRow(pageUrl(hash)),
+    h('div', { class: 'actions' },
+      h('button', { class: 'btn', type: 'button', text: 'Add my own times', onclick: viewPick }),
+      h('button', { class: 'btn ghost', type: 'button', text: 'Go to results', onclick: viewResults }))));
+}
+
+/* ---------- Reply ---------- */
+function viewPick() {
+  const m = state.meeting;
+  show(win('you’re invited', '--cyan',
+    h('h2', { text: m.name }), h('p', { class: 'sub', text: meetingSummary(m) }),
+    h('p', { text: 'Who are you?' }),
+    h('div', { class: 'chips' }, m.members.map((name, who) =>
+      h('button', { class: 'chip', type: 'button', text: name, onclick: () => viewReply(who) }))),
+    h('hr', { class: 'split' }),
+    h('p', { class: 'hint', text: 'Organizing this meeting?' }),
+    h('div', { class: 'actions', style: 'margin-top:8px' },
+      h('button', { class: 'btn ghost', type: 'button', text: 'See results', onclick: viewResults }))));
+}
+
+function viewReply(who) {
+  const m = state.meeting, n = GMS.slotCount(m), per = GMS.hoursPerDay(m);
+  if (state.who !== who || !state.bits) state.bits = Array(n).fill(false);
+  state.who = who;
+  const bits = state.bits;
+  const counter = h('span', { class: 'counter' });
+  const g = buildGrid(m, { onDay: day => {
+    const idx = Array.from({ length: per }, (_, r) => day * per + r);
+    const fill = !idx.every(i => bits[i]);
+    idx.forEach(i => set(i, fill));
+  } });
+  function set(i, v) {
+    bits[i] = v;
+    g.cells[i].classList.toggle('on', v);
+    g.cells[i].setAttribute('aria-pressed', v);
+    const k = bits.filter(Boolean).length;
+    counter.textContent = `${k} hour${k === 1 ? '' : 's'} marked`;
+  }
+  bits.forEach((v, i) => set(i, v));
+  g.grid.classList.add('edit');
+
+  // Tap toggles one box. Press and drag fills the rectangle from the first
+  // box to the box under the pointer, so fast drags never skip boxes.
+  let paint = null, from = null, before = null;
+  const cellAt = e => document.elementFromPoint(e.clientX, e.clientY)?.closest('.cell');
+  function fillTo(to) {
+    const [d0, d1] = [Math.floor(from / per), Math.floor(to / per)].sort((a, b) => a - b);
+    const [r0, r1] = [from % per, to % per].sort((a, b) => a - b);
+    before.forEach((v, i) => {
+      const d = Math.floor(i / per), r = i % per;
+      const inside = d >= d0 && d <= d1 && r >= r0 && r <= r1;
+      const want = inside ? paint : v;
+      if (bits[i] !== want) set(i, want);
+    });
+  }
+  g.grid.addEventListener('pointerdown', e => {
+    const c = e.target.closest('.cell'); if (!c) return;
+    e.preventDefault();
+    from = +c.dataset.i; before = bits.slice(); paint = !bits[from];
+    fillTo(from);
+    g.grid.setPointerCapture(e.pointerId);
+  });
+  g.grid.addEventListener('pointermove', e => {
+    if (paint === null) return;
+    const c = cellAt(e); if (c && g.grid.contains(c)) fillTo(+c.dataset.i);
+  });
+  const stop = () => { paint = null; };
+  g.grid.addEventListener('pointerup', stop);
+  g.grid.addEventListener('pointercancel', stop);
+  g.grid.addEventListener('keydown', e => {   // keyboard: Space/Enter toggles
+    const c = e.target.closest('.cell');
+    if (c && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); set(+c.dataset.i, !bits[+c.dataset.i]); }
+  });
+
+  show(win(`${m.members[who]}’s times`, '--cyan',
+    h('h2', { text: m.name }), h('p', { class: 'sub', text: meetingSummary(m) }),
+    h('p', { text: 'Tap the hours you’re free, or press and drag across many.' }),
+    g.node,
+    h('div', { class: 'actions' },
+      h('button', { class: 'btn', type: 'button', text: 'Done', onclick: () => viewReplyReady(who) }),
+      h('button', { class: 'btn ghost', type: 'button', text: 'Not me', onclick: viewPick }),
+      counter)));
+}
+
+function viewReplyReady(who) {
+  const m = state.meeting;
+  const t = Math.floor(Date.now() / 1000);
+  const link = pageUrl(GMS.buildHash(m, [{ who, bits: state.bits, t }]));
+  show(win('reply ready', '--gold',
+    h('h2', { text: `Thanks, ${m.members[who]}!` }),
+    h('p', { text: 'Paste this link in your group chat so the organizer can add your times.' }),
+    copyRow(link),
+    h('div', { class: 'actions' },
+      h('button', { class: 'btn ghost', type: 'button', text: 'Change my times', onclick: () => viewReply(who) }),
+      h('button', { class: 'btn ghost', type: 'button', text: 'Back to the invite', onclick: viewPick }))));
+}
+
+/* ---------- Results ---------- */
+function viewResults(flash) {
+  const m = state.meeting, total = m.members.length;
+  const replied = new Set(state.replies.map(r => r.who));
+  const waiting = m.members.filter((_, i) => !replied.has(i));
+  if (state.replies.length) setHash(GMS.buildHash(m, state.replies));
+
+  // Status: who replied, who the group is waiting on.
+  const status = h('p', { class: 'status' }, `${replied.size} of ${total} replied`,
+    waiting.length ? h('span', { class: 'wait', text: ` · Waiting on: ${waiting.join(', ')}` })
+                   : h('span', { class: 'wait', text: ' · Everyone’s in!' }));
+
+  // Paste box for reply links.
+  const box = h('textarea', { placeholder: 'Paste reply links from the group chat here. Several at once is fine.',
+    'aria-label': 'Reply links', style: 'min-height:90px' });
+  const add = () => {
+    const got = GMS.readPastedLinks(box.value, m);
+    state.replies = GMS.mergeReplies(state.replies, got.replies);
+    const found = got.replies.length;
+    viewResults({ errors: got.errors,
+      ok: found ? `Added ${found} repl${found === 1 ? 'y' : 'ies'}.` :
+        got.errors.length ? '' : 'No reply links found in that text.' });
+  };
+  const feedback = flash ? [
+    flash.ok ? h('p', { class: 'hint', role: 'status', text: flash.ok }) : null,
+    flash.errors?.length ? h('ul', { class: 'errlist', role: 'alert' },
+      flash.errors.map(e => h('li', { text: e }))) : null] : [];
+
+  // Best times.
+  const best = GMS.bestTimes(m, state.replies);
+  const bestList = best.length
+    ? h('ol', { class: 'best' }, best.map(b => h('li', { class: b.missing.length ? '' : 'everyone' },
+        h('div', {},
+          h('div', { class: 'when', text: `${longDate(b.date)} · ${hourLabel(b.startHour)}–${hourLabel(b.endHour)}` }),
+          h('div', { class: 'who', text: b.missing.length ? `Missing: ${b.missing.join(', ')}` : 'Everyone can make it' })),
+        h('span', { class: 'num', text: `${b.free.length}/${total}` }))))
+    : h('p', { class: 'hint', text: 'No free hours yet. Paste some reply links above.' });
+
+  // Heat grid: darker pink = more people free, gold outline = everyone.
+  const { freeBy } = GMS.tally(m, state.replies), per = GMS.hoursPerDay(m), dates = GMS.dateList(m);
+  const g = buildGrid(m, {});
+  const detail = h('p', { class: 'detail', 'aria-live': 'polite', text: 'Tap a box to see who’s free.' });
+  g.cells.forEach((cell, i) => {
+    const k = freeBy[i].length, p = Math.round(k / total * 100);
+    cell.classList.add('heat');
+    cell.style.setProperty('--p', `${p}%`);
+    cell.classList.toggle('dark', p >= 55);
+    cell.classList.toggle('all', k === total);
+    if (k) cell.textContent = k;
+    const day = Math.floor(i / per), hr = m.startHour + i % per;
+    const missing = m.members.filter(x => !freeBy[i].includes(x));
+    const text = `${longDate(dates[day])}, ${hourLabel(hr)}–${hourLabel(hr + 1)}: ` +
+      (k ? `${freeBy[i].join(', ')} free` : 'nobody free') +
+      (k && missing.length ? ` · Missing: ${missing.join(', ')}` : '');
+    cell.setAttribute('aria-label', text);
+    const pick = () => {
+      g.cells.forEach(c => c.classList.remove('sel'));
+      cell.classList.add('sel'); detail.textContent = text;
+    };
+    cell.addEventListener('click', pick);
+    cell.addEventListener('mouseenter', pick);
+  });
+
+  show(
+    win('results', '--pink',
+      h('h2', { text: m.name }), h('p', { class: 'sub', text: meetingSummary(m) }),
+      status,
+      h('label', { text: 'Add replies' }), box, ...feedback,
+      h('div', { class: 'actions', style: 'margin-top:12px' },
+        h('button', { class: 'btn', type: 'button', text: 'Add replies', onclick: add }))),
+    win('best times', '--gold', bestList),
+    win('everyone’s hours', '--cyan',
+      h('div', { class: 'legend' }, h('span', { text: 'fewer free' }), h('span', { class: 'ramp' }),
+        h('span', { text: 'more free' }), h('span', { class: 'allkey' }), h('span', { text: 'everyone' })),
+      g.node, detail),
+    win('nudge the group', '--pink',
+      h('p', { text: 'Still waiting on people? Re-share the invite link in the chat.' }),
+      copyRow(pageUrl(GMS.buildHash(m, []))),
+      h('p', { class: 'hint', text: 'Bookmark this page to keep these results. They live in the link.' })));
+}
+
+/* ---------- Routing ---------- */
+function route() {
+  const hash = location.hash;
+  if (!hash || hash === '#') return viewCreate();
+  try {
+    const got = GMS.parseHash(hash);
+    state.meeting = got.meeting; state.replies = got.replies;
+  } catch (e) {
+    if (e.name !== 'LinkError') throw e;
+    state.notice = 'That invite link looks broken. Ask for a fresh one, or set up a new meeting below.';
+    setHash('');
+    return viewCreate();
+  }
+  return state.replies.length ? viewResults() : viewPick();
+}
+window.addEventListener('hashchange', route);
+route();
+</script>
+</body>
+</html>
