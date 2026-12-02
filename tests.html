@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scheduler tests</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; margin: 2rem; }
+  .pass { color: #137333; } .fail { color: #b3261e; }
+  #summary { font-weight: 700; }
+  iframe { display: none; }
+</style>
+</head>
+<body>
+<h1>Scheduler tests</h1>
+<p id="summary">Running…</p>
+<ul id="results"></ul>
+<iframe id="app" src="index.html"></iframe>
+<script>
+const cases = [];
+function test(name, fn) { cases.push({ name, fn }); }
+function eq(a, b) {
+  const x = JSON.stringify(a), y = JSON.stringify(b);
+  if (x !== y) throw new Error(`expected ${y}, got ${x}`);
+}
+function throws(fn) {
+  try { fn(); } catch (e) {
+    if (e.name === 'LinkError') return;
+    throw new Error('threw the wrong error: ' + e.message);
+  }
+  throw new Error('expected it to throw');
+}
+
+let GMS;
+const M = {v:1, id:'abc123', name:'Project sync', start:'2026-12-07',
+  days:5, startHour:9, endHour:21, members:['Ana', 'Sam', 'Priya']};
+
+test('meeting round trip', () =>
+  eq(GMS.decodeMeeting(GMS.encodeMeeting(M)), M));
+test('unicode and html names survive', () => {
+  const m = {...M, members:['Zoë 🎉', '<b>x</b>']};
+  eq(GMS.decodeMeeting(GMS.encodeMeeting(m)).members, m.members); });
+test('bits round trip', () => {
+  const b = Array.from({length:60}, (_, i) => i % 3 === 0);
+  eq(GMS.decodeBits(GMS.encodeBits(b), 60), b); });
+test('wrong bit length is broken', () =>
+  throws(() => GMS.decodeBits(GMS.encodeBits([true]), 60)));
+test('dates across DST and month end', () => {
+  eq(GMS.addDays('2026-03-07', 2), '2026-03-09');
+  eq(GMS.addDays('2026-12-31', 1), '2027-01-01');
+  eq(GMS.dateList({...M, start:'2026-11-29', days:3}),
+     ['2026-11-29', '2026-11-30', '2026-12-01']); });
+test('links found inside chat text', () => {
+  const r = GMS.buildHash(M, [{who:1, bits:Array(60).fill(true)}]);
+  const out = GMS.readPastedLinks(`mine: http://x/index.html${r} thx`, M);
+  eq(out.replies.length, 1); eq(out.errors, []); });
+test('bad reply reported, others load', () => {
+  const good = GMS.buildHash(M, [{who:0, bits:Array(60).fill(false)}]);
+  const text = `x/index.html${good} x/index.html#m=zzz&r=9.AA`;
+  const out = GMS.readPastedLinks(text, M);
+  eq(out.replies.length, 1); eq(out.errors.length, 1); });
+test('link at the end of a sentence', () => {
+  const r = GMS.buildHash(M, [{who:2, bits:Array(60).fill(true)}]);
+  const out = GMS.readPastedLinks(`here you go: x/index.html${r}.`, M);
+  eq(out.errors, []); eq(out.replies[0].who, 2); });
+test('pasted invite link is skipped quietly', () => {
+  const out = GMS.readPastedLinks('x' + GMS.buildHash(M, []), M);
+  eq(out, {replies: [], errors: []}); });
+test('reply from another meeting', () => {
+  const other = GMS.buildHash({...M, id:'zzz999'},
+    [{who:0, bits:Array(60).fill(true)}]);
+  eq(GMS.readPastedLinks('x' + other, M).errors,
+     ['That reply is for a different meeting.']); });
+test('later reply replaces earlier', () => {
+  const a = {who:1, bits:Array(60).fill(false)};
+  const b = {who:1, bits:Array(60).fill(true)};
+  eq(GMS.mergeReplies([a], [b]), [b]); });
+test('form rejects bad input', () => {
+  const r = GMS.validateForm({name:'', start:'2026-12-07',
+    end:'2026-12-30', startHour:21, endHour:9, members:'Ana\nAna'});
+  eq(Object.keys(r.errors).sort(),
+     ['dates', 'hours', 'members', 'name']); eq(r.meeting, null); });
+test('form defaults pass', () => {
+  const r = GMS.validateForm({name:'Sync', start:'2026-12-07',
+    end:'2026-12-11', startHour:9, endHour:21, members:'Ana\nSam'});
+  eq(r.errors, {}); eq(r.meeting.days, 5); eq(r.meeting.id.length, 6); });
+
+function run() {
+  GMS = document.getElementById('app').contentWindow.GMS;
+  const list = document.getElementById('results');
+  let failed = 0;
+  for (const c of cases) {
+    const li = document.createElement('li');
+    try { c.fn(); li.className = 'pass'; li.textContent = '✓ ' + c.name; }
+    catch (e) {
+      failed++; li.className = 'fail';
+      li.textContent = '✗ ' + c.name + ': ' + e.message;
+    }
+    list.appendChild(li);
+  }
+  document.getElementById('summary').textContent = failed
+    ? `${failed} of ${cases.length} FAILED`
+    : `ALL PASS (${cases.length})`;
+}
+document.getElementById('app').addEventListener('load', run);
+</script>
+</body>
+</html>

@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Group Meeting Scheduler</title>
+</head>
+<body>
+<script>
+/* ---------- Pure logic: links, dates, validation (tested in tests.html) ---------- */
+const GMS = (() => {
+  const BROKEN = 'That link looks broken. Ask them to copy it again.';
+  const OTHER_MEETING = 'That reply is for a different meeting.';
+  const LIMITS = { name: 60, member: 40, minMembers: 2, maxMembers: 20, maxDays: 14 };
+
+  class LinkError extends Error {
+    constructor(message = BROKEN) { super(message); this.name = 'LinkError'; }
+  }
+
+  // --- base64url <-> bytes ---
+  function bytesToB64(bytes) {
+    let s = '';
+    for (const b of bytes) s += String.fromCharCode(b);
+    return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  function b64ToBytes(str) {
+    if (!/^[A-Za-z0-9_-]*$/.test(str)) throw new LinkError();
+    const b64 = str.replace(/-/g, '+').replace(/_/g, '/');
+    let bin;
+    try { bin = atob(b64 + '='.repeat((4 - b64.length % 4) % 4)); }
+    catch (e) { throw new LinkError(); }
+    return Uint8Array.from(bin, c => c.charCodeAt(0));
+  }
+
+  // --- dates (local calendar math; noon avoids daylight-saving edges) ---
+  const pad = n => String(n).padStart(2, '0');
+  function parseYmd(ymd) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd || '');
+    if (!m) return null;
+    const [y, mo, d] = [+m[1], +m[2], +m[3]];
+    const dt = new Date(y, mo - 1, d, 12);
+    if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d) return null;
+    return dt;
+  }
+  function toYmd(dt) {
+    return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`;
+  }
+  function addDays(ymd, n) {
+    const dt = parseYmd(ymd);
+    return toYmd(new Date(dt.getFullYear(), dt.getMonth(), dt.getDate() + n, 12));
+  }
+  function daysBetween(a, b) {
+    const ua = Date.UTC(a.getFullYear(), a.getMonth(), a.getDate());
+    const ub = Date.UTC(b.getFullYear(), b.getMonth(), b.getDate());
+    return Math.round((ub - ua) / 864e5);
+  }
+  const dateList = m => Array.from({ length: m.days }, (_, i) => addDays(m.start, i));
+  const hoursPerDay = m => m.endHour - m.startHour;
+  const slotCount = m => m.days * hoursPerDay(m);
+
+  // --- meeting ---
+  function cleanMeeting(o) {
+    const ok = o && o.v === 1 &&
+      typeof o.id === 'string' && /^[a-z0-9]{6}$/.test(o.id) &&
+      typeof o.name === 'string' && o.name.trim() && o.name.length <= LIMITS.name &&
+      parseYmd(o.start) &&
+      Number.isInteger(o.days) && o.days >= 1 && o.days <= LIMITS.maxDays &&
+      Number.isInteger(o.startHour) && Number.isInteger(o.endHour) &&
+      o.startHour >= 0 && o.endHour <= 24 && o.startHour < o.endHour &&
+      Array.isArray(o.members) &&
+      o.members.length >= LIMITS.minMembers && o.members.length <= LIMITS.maxMembers &&
+      o.members.every(n => typeof n === 'string' && n.trim() && n.length <= LIMITS.member) &&
+      new Set(o.members.map(n => n.toLowerCase())).size === o.members.length;
+    if (!ok) throw new LinkError();
+    return { v: 1, id: o.id, name: o.name, start: o.start, days: o.days,
+      startHour: o.startHour, endHour: o.endHour, members: o.members.slice() };
+  }
+  function encodeMeeting(m) {
+    return bytesToB64(new TextEncoder().encode(JSON.stringify(cleanMeeting(m))));
+  }
+  function decodeMeeting(str) {
+    let obj;
+    try { obj = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(b64ToBytes(str))); }
+    catch (e) { throw new LinkError(); }
+    return cleanMeeting(obj);
+  }
+
+  // --- availability bits: 8 boxes per byte, first box in the high bit ---
+  function encodeBits(bits) {
+    const bytes = new Uint8Array(Math.ceil(bits.length / 8));
+    bits.forEach((on, i) => { if (on) bytes[i >> 3] |= 0x80 >> (i & 7); });
+    return bytesToB64(bytes);
+  }
+  function decodeBits(str, n) {
+    const bytes = b64ToBytes(str);
+    if (bytes.length !== Math.ceil(n / 8)) throw new LinkError();
+    return Array.from({ length: n }, (_, i) => (bytes[i >> 3] & (0x80 >> (i & 7))) !== 0);
+  }
+
+  // --- whole links ---
+  function buildHash(meeting, replies) {
+    return '#m=' + encodeMeeting(meeting) +
+      replies.map(r => `&r=${r.who}.${encodeBits(r.bits)}`).join('');
+  }
+  function mergeReplies(oldReplies, newReplies) {
+    const byWho = new Map();
+    for (const r of [...oldReplies, ...newReplies]) byWho.set(r.who, r);
+    return [...byWho.values()].sort((a, b) => a.who - b.who);
+  }
+  function parseHash(hash) {
+    const parts = String(hash || '').replace(/^#/, '').split('&');
+    if (!parts[0].startsWith('m=')) throw new LinkError();
+    const meeting = decodeMeeting(parts[0].slice(2));
+    const n = slotCount(meeting);
+    const replies = parts.slice(1).map(p => {
+      const m = /^r=(\d+)\.([A-Za-z0-9_-]*)$/.exec(p);
+      if (!m) throw new LinkError();
+      const who = +m[1];
+      if (who >= meeting.members.length) throw new LinkError();
+      return { who, bits: decodeBits(m[2], n) };
+    });
+    return { meeting, replies: mergeReplies([], replies) };
+  }
+  function readPastedLinks(text, meeting) {
+    const replies = [], errors = [];
+    const found = String(text || '').match(/#m=[A-Za-z0-9_\-.&=]+/g) || [];
+    for (const raw of found) {
+      const hash = raw.replace(/[.]+$/, '');   // drop a sentence-ending period
+      try {
+        const got = parseHash(hash);
+        if (got.meeting.id !== meeting.id) { errors.push(OTHER_MEETING); continue; }
+        replies.push(...got.replies);
+      } catch (e) {
+        if (e.name !== 'LinkError') throw e;
+        errors.push(e.message);
+      }
+    }
+    return { replies: mergeReplies([], replies), errors };
+  }
+
+  // --- create form ---
+  function makeId() {
+    const abc = 'abcdefghijklmnopqrstuvwxyz0123456789';
+    return Array.from(crypto.getRandomValues(new Uint8Array(6)), b => abc[b % 36]).join('');
+  }
+  function validateForm(f) {
+    const errors = {};
+    const name = String(f.name || '').trim();
+    if (!name) errors.name = 'Give the meeting a name.';
+    else if (name.length > LIMITS.name) errors.name = `Keep the name under ${LIMITS.name} characters.`;
+
+    const s = parseYmd(f.start), e = parseYmd(f.end);
+    const days = s && e ? daysBetween(s, e) + 1 : 0;
+    if (!s || !e) errors.dates = 'Pick a start and an end date.';
+    else if (days < 1) errors.dates = 'The end date has to be on or after the start date.';
+    else if (days > LIMITS.maxDays) errors.dates = `Pick ${LIMITS.maxDays} days or fewer.`;
+
+    const sh = Number(f.startHour), eh = Number(f.endHour);
+    if (!Number.isInteger(sh) || !Number.isInteger(eh) || sh < 0 || eh > 24 || sh >= eh)
+      errors.hours = 'The start hour has to be before the end hour.';
+
+    const members = String(f.members || '').split('\n').map(x => x.trim()).filter(Boolean);
+    const lower = members.map(x => x.toLowerCase());
+    if (members.length < LIMITS.minMembers)
+      errors.members = 'Add at least 2 people, one name per line.';
+    else if (members.length > LIMITS.maxMembers)
+      errors.members = `Up to ${LIMITS.maxMembers} people per meeting.`;
+    else if (new Set(lower).size !== members.length)
+      errors.members = 'Each name can only appear once.';
+    else if (members.some(x => x.length > LIMITS.member))
+      errors.members = `Keep each name under ${LIMITS.member} characters.`;
+
+    if (Object.keys(errors).length) return { meeting: null, errors };
+    return { errors, meeting: { v: 1, id: makeId(), name, start: f.start, days,
+      startHour: sh, endHour: eh, members } };
+  }
+
+  return { LinkError, BROKEN, OTHER_MEETING, LIMITS, addDays, dateList, hoursPerDay,
+    slotCount, encodeMeeting, decodeMeeting, encodeBits, decodeBits, buildHash,
+    parseHash, readPastedLinks, mergeReplies, validateForm, parseYmd, toYmd };
+})();
+window.GMS = GMS;
+</script>
+</body>
+</html>
