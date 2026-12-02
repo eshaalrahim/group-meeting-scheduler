@@ -1,0 +1,9 @@
+{
+  "gitignore": true,   // skip anything in .gitignore (venv, node_modules, build output)
+  "config": {
+    "default": true,   // turn on all rules...
+    "MD013": false,    // ...except line length
+    "MD033": false,    // ...inline HTML, such as images and badges
+    "MD041": false     // ...and "the first line must be a heading"
+  }
+}
