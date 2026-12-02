@@ -71,6 +71,23 @@ test('reply from another meeting', () => {
     [{who:0, bits:Array(60).fill(true)}]);
   eq(GMS.readPastedLinks('x' + other, M).errors,
      ['That reply is for a different meeting.']); });
+test('unknown member reported, others load', () => {
+  const good = GMS.buildHash(M, [{who:0, bits:Array(60).fill(true)}]);
+  const bad = GMS.buildHash(M, []) + '&r=9.' + GMS.encodeBits(Array(60).fill(true));
+  const out = GMS.readPastedLinks(`a/index.html${good} b/index.html${bad}`, M);
+  eq(out.replies.map(r => r.who), [0]); eq(out.errors, [GMS.BROKEN]); });
+test('wrong box count reported, others load', () => {
+  const good = GMS.buildHash(M, [{who:0, bits:Array(60).fill(true)}]);
+  const bad = GMS.buildHash(M, []) + '&r=1.AA';
+  const out = GMS.readPastedLinks(`a/index.html${good} b/index.html${bad}`, M);
+  eq(out.replies.map(r => r.who), [0]); eq(out.errors, [GMS.BROKEN]); });
+test('reply time survives the link', () => {
+  const r = {who:0, bits:Array(60).fill(true), t:1796242000};
+  eq(GMS.parseHash(GMS.buildHash(M, [r])).replies[0].t, 1796242000); });
+test('newer reply wins even when pasted first', () => {
+  const newer = {who:1, bits:Array(60).fill(true), t:200};
+  const older = {who:1, bits:Array(60).fill(false), t:100};
+  eq(GMS.mergeReplies([newer], [older]), [newer]); });
 test('later reply replaces earlier', () => {
   const a = {who:1, bits:Array(60).fill(false)};
   const b = {who:1, bits:Array(60).fill(true)};

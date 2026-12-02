@@ -53,10 +53,14 @@ python3 -m http.server
 and open `http://localhost:8000` in your browser. Stop the server with
 `Ctrl+C`.
 
-To try it alone, create a meeting, click **Add my own times**, reply as one
-person, copy the reply link, then open the invite link again and reply as
-someone else. Open the results with **See results** and paste both reply
-links.
+To try it alone on one computer:
+
+1. Create a meeting and click **Add my own times**.
+2. Pick a name, mark some hours, click **Done**, then **Copy** the reply
+   link and paste it somewhere (a notes app is fine).
+3. Click **Back to the invite**, pick a different name, and repeat.
+4. Click **Back to the invite**, then **See results**, and paste all the
+   reply links into the box.
 
 ## Share it with a real group
 
