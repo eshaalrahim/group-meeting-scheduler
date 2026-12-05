@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
 <title>Group Meeting Scheduler</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -84,7 +85,7 @@ hr.split { border: 0; border-top: 2px dashed var(--line); margin: 24px 0 16px; }
 .dayhead { text-align: center; padding: 2px 0 6px; }
 .dayhead b { display: block; font: 700 15px/1.2 var(--f-head); }
 .dayhead span { color: var(--muted); font-size: 13px; }
-.dayhead .btn { margin-top: 6px; width: 100%; }
+.dayhead .btn { margin-top: 6px; width: 100%; padding: 6px 2px; white-space: nowrap; }
 .hour { position: sticky; left: 0; z-index: 1; background: var(--panel); color: var(--muted);
   font-size: 13px; text-align: right; padding-right: 8px; align-self: center; }
 .corner { position: sticky; left: 0; z-index: 1; background: var(--panel); }
@@ -117,7 +118,27 @@ hr.split { border: 0; border-top: 2px dashed var(--line); margin: 24px 0 16px; }
 .best .num { margin-left: auto; font: 800 18px/1 var(--f-body); color: var(--soft-pink); white-space: nowrap; }
 .errlist { margin: 10px 0 0; padding-left: 20px; color: var(--bad); }
 footer.foot { color: var(--dim); font-size: 13px; text-align: center; }
+.savebar { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin-top: 20px; }
+.state { font-weight: 600; }
+.state.saved { color: var(--cyan); } .state.unsaved { color: var(--gold); } .state.failed { color: var(--bad); }
+.btn:disabled { opacity: .45; cursor: default; transform: none; box-shadow: 4px 4px 0 #000; }
+.btn:disabled:hover { background: var(--pink); }
+.linkbtn { background: none; border: 0; padding: 0; font: inherit; color: var(--cyan);
+  text-decoration: underline; cursor: pointer; }
+.me { color: var(--muted); margin: 0 0 12px; }
+.inline { display: flex; gap: 10px; margin-top: 8px; }
+.inline input { flex: 1; min-width: 0; }
+.inline .btn { flex: none; }
+.memberlist { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+.memberlist li { display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  background: var(--panel2); padding: 8px 12px; }
+.warn { color: var(--gold); font-size: 14px; margin: 8px 0 0; }
+.ok { color: var(--cyan); font-size: 14px; margin: 6px 0 0; }
+.ok:empty { display: none; }
+h3 { font: 700 18px/1.2 var(--f-head); margin: 22px 0 4px; }
+h3:first-child { margin-top: 0; }
 @media (max-width: 560px) {
+  .inline { flex-direction: column; }
   .win-body { padding: 14px; }
   .copyrow { flex-direction: column; }
   .best li { flex-wrap: wrap; }
@@ -131,35 +152,14 @@ footer.foot { color: var(--dim); font-size: 13px; text-align: center; }
     <span class="tag">find a time your whole group is free</span>
   </header>
   <main id="app"></main>
-  <footer class="foot">Everything lives in the links. Nothing is sent to a server.</footer>
+  <footer class="foot">No accounts. Anyone with the meeting link can add their times.</footer>
 </div>
 <script>
-/* ---------- Pure logic: links, dates, validation (tested in tests.html) ---------- */
+/* ---------- Pure logic: dates, form checks, counting (tested in tests.html) ---------- */
 const GMS = (() => {
-  const BROKEN = 'That link looks broken. Ask them to copy it again.';
-  const OTHER_MEETING = 'That reply is for a different meeting.';
   const LIMITS = { name: 60, member: 40, minMembers: 2, maxMembers: 20, maxDays: 14 };
 
-  class LinkError extends Error {
-    constructor(message = BROKEN) { super(message); this.name = 'LinkError'; }
-  }
-
-  // --- base64url <-> bytes ---
-  function bytesToB64(bytes) {
-    let s = '';
-    for (const b of bytes) s += String.fromCharCode(b);
-    return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-  }
-  function b64ToBytes(str) {
-    if (!/^[A-Za-z0-9_-]*$/.test(str)) throw new LinkError();
-    const b64 = str.replace(/-/g, '+').replace(/_/g, '/');
-    let bin;
-    try { bin = atob(b64 + '='.repeat((4 - b64.length % 4) % 4)); }
-    catch (e) { throw new LinkError(); }
-    return Uint8Array.from(bin, c => c.charCodeAt(0));
-  }
-
-  // --- dates (local calendar math; noon avoids daylight-saving edges) ---
+  // Dates: local calendar math at noon, so daylight saving never shifts a day.
   const pad = n => String(n).padStart(2, '0');
   function parseYmd(ymd) {
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd || '');
@@ -169,115 +169,27 @@ const GMS = (() => {
     if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d) return null;
     return dt;
   }
-  function toYmd(dt) {
-    return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`;
-  }
+  const toYmd = dt => `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`;
   function addDays(ymd, n) {
     const dt = parseYmd(ymd);
     return toYmd(new Date(dt.getFullYear(), dt.getMonth(), dt.getDate() + n, 12));
   }
   function daysBetween(a, b) {
-    const ua = Date.UTC(a.getFullYear(), a.getMonth(), a.getDate());
-    const ub = Date.UTC(b.getFullYear(), b.getMonth(), b.getDate());
-    return Math.round((ub - ua) / 864e5);
+    return Math.round((Date.UTC(b.getFullYear(), b.getMonth(), b.getDate()) -
+      Date.UTC(a.getFullYear(), a.getMonth(), a.getDate())) / 864e5);
   }
   const dateList = m => Array.from({ length: m.days }, (_, i) => addDays(m.start, i));
   const hoursPerDay = m => m.endHour - m.startHour;
   const slotCount = m => m.days * hoursPerDay(m);
 
-  // --- meeting ---
-  function cleanMeeting(o) {
-    const ok = o && o.v === 1 &&
-      typeof o.id === 'string' && /^[a-z0-9]{6}$/.test(o.id) &&
-      typeof o.name === 'string' && o.name.trim() && o.name.length <= LIMITS.name &&
-      parseYmd(o.start) &&
-      Number.isInteger(o.days) && o.days >= 1 && o.days <= LIMITS.maxDays &&
-      Number.isInteger(o.startHour) && Number.isInteger(o.endHour) &&
-      o.startHour >= 0 && o.endHour <= 24 && o.startHour < o.endHour &&
-      Array.isArray(o.members) &&
-      o.members.length >= LIMITS.minMembers && o.members.length <= LIMITS.maxMembers &&
-      o.members.every(n => typeof n === 'string' && n.trim() && n.length <= LIMITS.member) &&
-      new Set(o.members.map(n => n.toLowerCase())).size === o.members.length;
-    if (!ok) throw new LinkError();
-    return { v: 1, id: o.id, name: o.name, start: o.start, days: o.days,
-      startHour: o.startHour, endHour: o.endHour, members: o.members.slice() };
-  }
-  function encodeMeeting(m) {
-    return bytesToB64(new TextEncoder().encode(JSON.stringify(cleanMeeting(m))));
-  }
-  function decodeMeeting(str) {
-    let obj;
-    try { obj = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(b64ToBytes(str))); }
-    catch (e) { throw new LinkError(); }
-    return cleanMeeting(obj);
+  // Saved hours travel as a string of 0s and 1s, one per box.
+  const toBits = arr => arr.map(v => (v ? '1' : '0')).join('');
+  function fromBits(str, n) {
+    if (typeof str !== 'string' || str.length !== n || /[^01]/.test(str)) return Array(n).fill(false);
+    return Array.from(str, c => c === '1');
   }
 
-  // --- availability bits: 8 boxes per byte, first box in the high bit ---
-  function encodeBits(bits) {
-    const bytes = new Uint8Array(Math.ceil(bits.length / 8));
-    bits.forEach((on, i) => { if (on) bytes[i >> 3] |= 0x80 >> (i & 7); });
-    return bytesToB64(bytes);
-  }
-  function decodeBits(str, n) {
-    const bytes = b64ToBytes(str);
-    if (bytes.length !== Math.ceil(n / 8)) throw new LinkError();
-    return Array.from({ length: n }, (_, i) => (bytes[i >> 3] & (0x80 >> (i & 7))) !== 0);
-  }
-
-  // --- whole links ---
-  function buildHash(meeting, replies) {
-    return '#m=' + encodeMeeting(meeting) +
-      replies.map(r => `&r=${r.who}.${encodeBits(r.bits)}` +
-        (r.t ? `.${r.t.toString(36)}` : '')).join('');
-  }
-  // One reply per person: the one made most recently wins (t = seconds when
-  // the reply link was made); with equal times, the one pasted last wins.
-  function mergeReplies(oldReplies, newReplies) {
-    const byWho = new Map();
-    for (const r of [...oldReplies, ...newReplies]) {
-      const have = byWho.get(r.who);
-      if (!have || (r.t || 0) >= (have.t || 0)) byWho.set(r.who, r);
-    }
-    return [...byWho.values()].sort((a, b) => a.who - b.who);
-  }
-  function parseHash(hash) {
-    const parts = String(hash || '').replace(/^#/, '').split('&');
-    if (!parts[0].startsWith('m=')) throw new LinkError();
-    const meeting = decodeMeeting(parts[0].slice(2));
-    const n = slotCount(meeting);
-    const replies = parts.slice(1).map(p => {
-      const m = /^r=(\d+)\.([A-Za-z0-9_-]*)(?:\.([0-9a-z]{1,10}))?$/.exec(p);
-      if (!m) throw new LinkError();
-      const who = +m[1];
-      if (who >= meeting.members.length) throw new LinkError();
-      const reply = { who, bits: decodeBits(m[2], n) };
-      if (m[3]) reply.t = parseInt(m[3], 36);
-      return reply;
-    });
-    return { meeting, replies: mergeReplies([], replies) };
-  }
-  function readPastedLinks(text, meeting) {
-    const replies = [], errors = [];
-    const found = String(text || '').match(/#m=[A-Za-z0-9_\-.&=]+/g) || [];
-    for (const raw of found) {
-      const hash = raw.replace(/[.]+$/, '');   // drop a sentence-ending period
-      try {
-        const got = parseHash(hash);
-        if (got.meeting.id !== meeting.id) { errors.push(OTHER_MEETING); continue; }
-        replies.push(...got.replies);
-      } catch (e) {
-        if (e.name !== 'LinkError') throw e;
-        errors.push(e.message);
-      }
-    }
-    return { replies: mergeReplies([], replies), errors };
-  }
-
-  // --- create form ---
-  function makeId() {
-    const abc = 'abcdefghijklmnopqrstuvwxyz0123456789';
-    return Array.from(crypto.getRandomValues(new Uint8Array(6)), b => abc[b % 36]).join('');
-  }
+  // Create form: same rules as the server, so people see messages right away.
   function validateForm(f) {
     const errors = {};
     const name = String(f.name || '').trim();
@@ -295,41 +207,41 @@ const GMS = (() => {
       errors.hours = 'The start hour has to be before the end hour.';
 
     const members = String(f.members || '').split('\n').map(x => x.trim()).filter(Boolean);
-    const lower = members.map(x => x.toLowerCase());
-    if (members.length < LIMITS.minMembers)
-      errors.members = 'Add at least 2 people, one name per line.';
-    else if (members.length > LIMITS.maxMembers)
-      errors.members = `Up to ${LIMITS.maxMembers} people per meeting.`;
-    else if (new Set(lower).size !== members.length)
+    if (members.length < LIMITS.minMembers) errors.members = 'Add at least 2 people, one name per line.';
+    else if (members.length > LIMITS.maxMembers) errors.members = `Up to ${LIMITS.maxMembers} people per meeting.`;
+    else if (new Set(members.map(x => x.toLowerCase())).size !== members.length)
       errors.members = 'Each name can only appear once.';
     else if (members.some(x => x.length > LIMITS.member))
       errors.members = `Keep each name under ${LIMITS.member} characters.`;
 
-    if (Object.keys(errors).length) return { meeting: null, errors };
-    return { errors, meeting: { v: 1, id: makeId(), name, start: f.start, days,
-      startHour: sh, endHour: eh, members } };
+    if (Object.keys(errors).length) return { fields: null, errors };
+    return { errors, fields: { name, start: f.start, end: f.end, startHour: sh, endHour: eh, members } };
   }
 
-  // --- results ---
+  // Results. replies = { memberId: '0101…' }; replies from removed members are ignored.
   function tally(m, replies) {
     const n = slotCount(m);
     const freeBy = Array.from({ length: n }, () => []);
-    for (const r of replies) r.bits.forEach((on, i) => { if (on) freeBy[i].push(m.members[r.who]); });
+    for (const mem of m.members) {
+      const bits = replies[mem.id];
+      if (typeof bits !== 'string' || bits.length !== n) continue;
+      for (let i = 0; i < n; i++) if (bits[i] === '1') freeBy[i].push(mem.name);
+    }
     return { counts: freeBy.map(f => f.length), freeBy };
   }
   // Joins back-to-back hours with the same free people into one block, then
   // ranks blocks: most people free, then longest, then earliest.
   function bestTimes(m, replies, limit = 5) {
-    const { freeBy } = tally(m, replies), per = hoursPerDay(m), dates = dateList(m);
+    const { freeBy } = tally(m, replies), per = hoursPerDay(m), names = m.members.map(x => x.name);
     const blocks = [];
-    dates.forEach((date, day) => {
+    dateList(m).forEach((date, day) => {
       let r = 0;
       while (r < per) {
         const free = freeBy[day * per + r], key = free.join('\n');
         let end = r + 1;
         while (end < per && freeBy[day * per + end].join('\n') === key) end++;
         if (free.length) blocks.push({ date, startHour: m.startHour + r, endHour: m.startHour + end,
-          free, missing: m.members.filter(x => !free.includes(x)), order: day * per + r });
+          free, missing: names.filter(x => !free.includes(x)), order: day * per + r });
         r = end;
       }
     });
@@ -338,17 +250,28 @@ const GMS = (() => {
     return blocks.slice(0, limit).map(({ order, ...b }) => b);
   }
 
-  return { LinkError, BROKEN, tally, bestTimes, OTHER_MEETING, LIMITS, addDays, dateList, hoursPerDay,
-    slotCount, encodeMeeting, decodeMeeting, encodeBits, decodeBits, buildHash,
-    parseHash, readPastedLinks, mergeReplies, validateForm, parseYmd, toYmd };
+  return { LIMITS, parseYmd, toYmd, addDays, dateList, hoursPerDay, slotCount,
+    toBits, fromBits, validateForm, tally, bestTimes };
 })();
 window.GMS = GMS;
 </script>
 <script>
-/* ---------- Screens ---------- */
-const app = document.getElementById('app');
-const state = { meeting: null, replies: [], who: null, bits: null, notice: '' };
+/* ---------- Talking to the server ---------- */
+const OFFLINE = 'Can’t reach the server. Check your connection and try again.';
+async function api(method, path, body, adminKey) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (adminKey) headers['X-Admin-Key'] = adminKey;
+  let res;
+  try {
+    res = await fetch(path, { method, headers, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
+  } catch (e) { return { ok: false, status: 0, data: { error: OFFLINE } }; }
+  let data = {};
+  try { data = await res.json(); } catch (e) { data = { error: 'The server sent something unexpected. Try again.' }; }
+  return { ok: res.ok, status: res.status, data };
+}
 
+/* ---------- Small helpers ---------- */
+const app = document.getElementById('app');
 function h(tag, props, ...kids) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(props || {})) {
@@ -368,23 +291,23 @@ function h(tag, props, ...kids) {
 const win = (title, color, ...body) =>
   h('section', { class: 'win', style: `--wc: var(${color})` },
     h('div', { class: 'win-bar', text: title }), h('div', { class: 'win-body' }, ...body));
-const show = (...nodes) => { app.replaceChildren(...nodes); window.scrollTo(0, 0); };
+const show = (...nodes) => app.replaceChildren(...nodes.flat().filter(Boolean));
 
 const hourLabel = hr => { const x = hr % 24; return `${x % 12 || 12}${x < 12 ? 'am' : 'pm'}`; };
-const dateObj = ymd => GMS.parseYmd(ymd);
-const dayName = ymd => dateObj(ymd).toLocaleDateString('en-US', { weekday: 'short' });
-const shortDate = ymd => dateObj(ymd).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+const dayName = ymd => GMS.parseYmd(ymd).toLocaleDateString('en-US', { weekday: 'short' });
+const shortDate = ymd => GMS.parseYmd(ymd).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 const longDate = ymd => `${dayName(ymd)} ${shortDate(ymd)}`;
 function meetingSummary(m) {
-  const dates = GMS.dateList(m);
-  const span = m.days === 1 ? longDate(dates[0]) : `${longDate(dates[0])} – ${longDate(dates[m.days - 1])}`;
+  const d = GMS.dateList(m);
+  const span = m.days === 1 ? longDate(d[0]) : `${longDate(d[0])} – ${longDate(d[m.days - 1])}`;
   return `${span} · ${hourLabel(m.startHour)}–${hourLabel(m.endHour)}`;
 }
-const pageUrl = hash => location.href.split('#')[0] + hash;
-function setHash(hash) { history.replaceState(null, '', hash || location.pathname + location.search); }
+const baseUrl = () => location.origin + location.pathname;
+const groupLink = m => `${baseUrl()}?m=${encodeURIComponent(m.id)}`;
+const adminLink = (m, key) => `${groupLink(m)}&admin=${encodeURIComponent(key)}`;
 
-function copyRow(link) {
-  const input = h('input', { value: link, readonly: true, 'aria-label': 'Link', onfocus: e => e.target.select() });
+function copyRow(link, label = 'Link') {
+  const input = h('input', { value: link, readonly: true, 'aria-label': label, onfocus: e => e.target.select() });
   const btn = h('button', { class: 'btn', type: 'button', text: 'Copy' });
   btn.addEventListener('click', async () => {
     try { await navigator.clipboard.writeText(link); }
@@ -395,10 +318,15 @@ function copyRow(link) {
   return h('div', { class: 'copyrow' }, input, btn);
 }
 
-/* Grid shared by the reply screen (edit) and the results screen (heat). */
+const store = {   // remembers which name you picked, per meeting, in this browser
+  get: id => { try { return localStorage.getItem('gms-me:' + id); } catch (e) { return null; } },
+  set: (id, v) => { try { v ? localStorage.setItem('gms-me:' + id, v) : localStorage.removeItem('gms-me:' + id); } catch (e) {} },
+};
+
+/* Grid shared by "your times" (edit) and the results (heat). */
 function buildGrid(m, opts) {
   const dates = GMS.dateList(m), per = GMS.hoursPerDay(m);
-  const grid = h('div', { class: 'grid', role: 'grid', 'aria-label': 'Hours by date',
+  const grid = h('div', { class: 'grid' + (opts.edit ? ' edit' : ''), 'aria-label': 'Hours by date',
     style: `grid-template-columns: 56px repeat(${m.days}, minmax(52px, 1fr))` });
   const cells = [];
   grid.append(h('div', { class: 'corner' }));
@@ -411,17 +339,17 @@ function buildGrid(m, opts) {
     grid.append(h('div', { class: 'hour', text: hourLabel(m.startHour + r) }));
     for (let day = 0; day < m.days; day++) {
       const i = day * per + r;
-      const cell = h('button', { class: 'cell', type: 'button', 'data-i': i,
+      cells[i] = h('button', { class: 'cell', type: 'button', 'data-i': i,
         'aria-label': `${longDate(dates[day])}, ${hourLabel(m.startHour + r)} to ${hourLabel(m.startHour + r + 1)}` });
-      cells[i] = cell;
-      grid.append(cell);
+      grid.append(cells[i]);
     }
   }
   return { node: h('div', { class: 'gridwrap' }, grid), grid, cells };
 }
 
 /* ---------- Create ---------- */
-function viewCreate() {
+function viewCreate(notice) {
+  stopPolling();
   const tomorrow = GMS.addDays(GMS.toYmd(new Date()), 1);
   const hourOpts = (from, to, sel) => Array.from({ length: to - from + 1 }, (_, k) => from + k)
     .map(x => h('option', { value: x, selected: x === sel, text: hourLabel(x) }));
@@ -433,8 +361,10 @@ function viewCreate() {
     endHour: h('select', { id: 'f-eh', 'aria-label': 'To' }, hourOpts(1, 24, 21)),
     members: h('textarea', { id: 'f-members', placeholder: 'Ana\nSam\nPriya' }),
   };
-  const errs = { name: h('p', { class: 'err' }), dates: h('p', { class: 'err' }),
-    hours: h('p', { class: 'err' }), members: h('p', { class: 'err' }) };
+  const errs = {};
+  for (const k of ['name', 'dates', 'hours', 'members']) errs[k] = h('p', { class: 'err', id: `e-${k}` });
+  const formError = h('p', { class: 'err', role: 'alert' });
+  const submit = h('button', { class: 'btn', type: 'submit', text: 'Create meeting' });
   const form = h('form', { novalidate: true },
     h('label', { for: 'f-name', text: 'Meeting name' }), f.name, errs.name,
     h('label', { for: 'f-start', text: 'Dates' }),
@@ -443,82 +373,141 @@ function viewCreate() {
     h('div', { class: 'pair' }, f.startHour, h('span', { text: 'to' }), f.endHour), errs.hours,
     h('label', { for: 'f-members', text: 'Who’s in the group?' }), f.members,
     h('p', { class: 'hint', text: 'One name per line. Include yourself.' }), errs.members,
-    h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'submit', text: 'Create invite link' })));
-  form.addEventListener('submit', e => {
+    h('div', { class: 'actions' }, submit), formError);
+  const showErrors = e => { for (const k in errs) errs[k].textContent = (e || {})[k] || ''; };
+  form.addEventListener('submit', async e => {
     e.preventDefault();
-    const res = GMS.validateForm(Object.fromEntries(Object.entries(f).map(([k, el]) => [k, el.value])));
-    for (const k in errs) errs[k].textContent = res.errors[k] || '';
-    if (res.meeting) viewInviteReady(res.meeting);
-    else form.querySelector('.err:not(:empty)')?.previousElementSibling?.focus?.();
+    formError.textContent = '';
+    const v = GMS.validateForm(Object.fromEntries(Object.entries(f).map(([k, el]) => [k, el.value])));
+    showErrors(v.errors);
+    if (!v.fields) return;
+    submit.disabled = true; submit.textContent = 'Creating…';
+    const res = await api('POST', 'api/meetings', v.fields);
+    submit.disabled = false; submit.textContent = 'Create meeting';
+    if (!res.ok) { showErrors(res.data.errors); formError.textContent = res.data.error; return; }
+    history.pushState(null, '', adminLink(res.data.meeting, res.data.adminKey));
+    state.justCreated = true;
+    route();
   });
-  const notice = state.notice ? h('p', { class: 'notice', role: 'alert', text: state.notice }) : null;
-  state.notice = '';
-  show(win('new meeting', '--pink', notice,
+  show(win('new meeting', '--pink',
+    notice ? h('p', { class: 'notice', role: 'alert', text: notice }) : null,
     h('h2', { text: 'Find a time that works' }),
-    h('p', { class: 'sub', text: 'Set up the meeting, send one link to the group chat, and see when everyone is free.' }),
+    h('p', { class: 'sub', text: 'Set up the meeting, post one link in the group chat, and watch everyone’s free hours line up.' }),
     form));
   f.name.focus();
 }
 
-function viewInviteReady(m) {
-  state.meeting = m; state.replies = [];
-  const hash = GMS.buildHash(m, []);
-  setHash(hash);
-  show(win('invite ready', '--cyan',
-    h('h2', { text: m.name }), h('p', { class: 'sub', text: meetingSummary(m) }),
-    h('p', { text: 'Post this link in your group chat. Everyone opens it, picks their name, and marks when they’re free.' }),
-    copyRow(pageUrl(hash)),
-    h('div', { class: 'actions' },
-      h('button', { class: 'btn', type: 'button', text: 'Add my own times', onclick: viewPick }),
-      h('button', { class: 'btn ghost', type: 'button', text: 'Go to results', onclick: viewResults }))));
+/* ---------- Meeting page (group link, and organizer link) ---------- */
+const state = { meeting: null, replies: {}, adminKey: '', me: null, bits: null, dirty: false,
+  timer: null, justCreated: false };
+let resultsSlot = null, saveState = null, titleEl = null;
+
+function stopPolling() { clearInterval(state.timer); state.timer = null; }
+function startPolling() {
+  stopPolling();
+  state.timer = setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, 10000);
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && state.timer) refresh();
+});
+window.addEventListener('beforeunload', e => { if (state.dirty) { e.preventDefault(); e.returnValue = ''; } });
+
+async function refresh() {
+  const res = await api('GET', `api/meetings/${encodeURIComponent(state.meeting.id)}`);
+  if (!res.ok) return;   // keep showing what we have; the next refresh may work
+  const before = JSON.stringify([state.meeting.name, state.meeting.members]);
+  state.meeting = res.data.meeting; state.replies = res.data.replies;
+  if (JSON.stringify([state.meeting.name, state.meeting.members]) !== before) return viewMeeting();
+  renderResults();
 }
 
-/* ---------- Reply ---------- */
-function viewPick() {
+function viewMeeting(message) {
   const m = state.meeting;
-  show(win('you’re invited', '--cyan',
-    h('h2', { text: m.name }), h('p', { class: 'sub', text: meetingSummary(m) }),
-    h('p', { text: 'Who are you?' }),
-    h('div', { class: 'chips' }, m.members.map((name, who) =>
-      h('button', { class: 'chip', type: 'button', text: name, onclick: () => viewReply(who) }))),
-    h('hr', { class: 'split' }),
-    h('p', { class: 'hint', text: 'Organizing this meeting?' }),
-    h('div', { class: 'actions', style: 'margin-top:8px' },
-      h('button', { class: 'btn ghost', type: 'button', text: 'See results', onclick: viewResults }))));
+  if (state.me && !m.members.some(x => x.id === state.me)) {
+    store.set(m.id, null); state.me = null; state.bits = null; state.dirty = false;
+    message = message || 'Your name was removed from this meeting by the organizer.';
+  }
+  titleEl = h('h2', { text: m.name });
+  resultsSlot = h('div');
+  show(
+    state.justCreated ? viewLinks() : null,
+    win(state.me ? 'your times' : 'who are you?', '--cyan',
+      message ? h('p', { class: 'notice', role: 'alert', text: message }) : null,
+      titleEl, h('p', { class: 'sub', text: meetingSummary(m) }),
+      state.me ? yourTimes() : pickName()),
+    resultsSlot,
+    state.adminKey ? viewOrganizer() : win('invite', '--pink',
+      h('p', { text: 'Know someone who’s missing? Send them this link.' }), copyRow(groupLink(m), 'Group link')));
+  renderResults();
+  startPolling();
 }
 
-function viewReply(who) {
+function viewLinks() {
+  const m = state.meeting;
+  return win('meeting created', '--gold',
+    h('h3', { text: '1. Post this in your group chat' }),
+    h('p', { class: 'hint', text: 'Everyone opens it, picks their name, and marks when they’re free.' }),
+    copyRow(groupLink(m), 'Group link'),
+    h('h3', { text: '2. Keep this one for yourself' }),
+    h('p', { class: 'hint', text: 'Your organizer link lets you rename the meeting and add or remove people. Bookmark it. Don’t post it in the chat.' }),
+    copyRow(adminLink(m, state.adminKey), 'Organizer link'),
+    h('div', { class: 'actions' }, h('button', { class: 'btn ghost', type: 'button', text: 'Got it',
+      onclick: () => { state.justCreated = false; viewMeeting(); } })));
+}
+
+function pickName() {
+  const m = state.meeting;
+  return [
+    h('p', { text: 'Tap your name to add your free hours.' }),
+    h('div', { class: 'chips' }, m.members.map(mem => h('button', {
+      class: 'chip' + (state.replies[mem.id] ? ' done' : ''), type: 'button', text: mem.name,
+      onclick: () => { state.me = mem.id; store.set(m.id, mem.id); state.bits = null; viewMeeting(); } }))),
+    h('p', { class: 'hint', text: '✓ means that person has already added their hours.' }),
+  ];
+}
+
+function yourTimes() {
   const m = state.meeting, n = GMS.slotCount(m), per = GMS.hoursPerDay(m);
-  if (state.who !== who || !state.bits) state.bits = Array(n).fill(false);
-  state.who = who;
+  const me = m.members.find(x => x.id === state.me);
+  if (!state.bits) { state.bits = GMS.fromBits(state.replies[state.me], n); state.dirty = false; }
   const bits = state.bits;
   const counter = h('span', { class: 'counter' });
-  const g = buildGrid(m, { onDay: day => {
+  const saveBtn = h('button', { class: 'btn', type: 'button', text: 'Save', onclick: save });
+  saveState = h('span', { class: 'state', role: 'status' });
+  const g = buildGrid(m, { edit: true, onDay: day => {
     const idx = Array.from({ length: per }, (_, r) => day * per + r);
     const fill = !idx.every(i => bits[i]);
     idx.forEach(i => set(i, fill));
+    changed();
   } });
   function set(i, v) {
     bits[i] = v;
     g.cells[i].classList.toggle('on', v);
     g.cells[i].setAttribute('aria-pressed', v);
+  }
+  function changed() { state.dirty = true; status(); }
+  let saving = false;   // one save at a time, so an older save can never land last
+  function status(text, cls) {
     const k = bits.filter(Boolean).length;
     counter.textContent = `${k} hour${k === 1 ? '' : 's'} marked`;
+    saveBtn.disabled = saving || !state.dirty;
+    if (text) { saveState.textContent = text; saveState.className = 'state ' + cls; return; }
+    if (state.dirty) { saveState.textContent = 'Not saved yet'; saveState.className = 'state unsaved'; }
+    else if (state.replies[state.me]) { saveState.textContent = 'Saved ✓'; saveState.className = 'state saved'; }
+    else { saveState.textContent = 'Mark your free hours, then Save.'; saveState.className = 'state'; }
   }
   bits.forEach((v, i) => set(i, v));
-  g.grid.classList.add('edit');
+  status();
 
   // Tap toggles one box. Press and drag fills the rectangle from the first
   // box to the box under the pointer, so fast drags never skip boxes.
   let paint = null, from = null, before = null;
-  const cellAt = e => document.elementFromPoint(e.clientX, e.clientY)?.closest('.cell');
   function fillTo(to) {
     const [d0, d1] = [Math.floor(from / per), Math.floor(to / per)].sort((a, b) => a - b);
     const [r0, r1] = [from % per, to % per].sort((a, b) => a - b);
     before.forEach((v, i) => {
       const d = Math.floor(i / per), r = i % per;
-      const inside = d >= d0 && d <= d1 && r >= r0 && r <= r1;
-      const want = inside ? paint : v;
+      const want = d >= d0 && d <= d1 && r >= r0 && r <= r1 ? paint : v;
       if (bits[i] !== want) set(i, want);
     });
   }
@@ -531,68 +520,56 @@ function viewReply(who) {
   });
   g.grid.addEventListener('pointermove', e => {
     if (paint === null) return;
-    const c = cellAt(e); if (c && g.grid.contains(c)) fillTo(+c.dataset.i);
+    const c = document.elementFromPoint(e.clientX, e.clientY)?.closest('.cell');
+    if (c && g.grid.contains(c)) fillTo(+c.dataset.i);
   });
-  const stop = () => { paint = null; };
+  const stop = () => { if (paint !== null) { paint = null; changed(); } };
   g.grid.addEventListener('pointerup', stop);
   g.grid.addEventListener('pointercancel', stop);
   g.grid.addEventListener('keydown', e => {   // keyboard: Space/Enter toggles
     const c = e.target.closest('.cell');
-    if (c && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); set(+c.dataset.i, !bits[+c.dataset.i]); }
+    if (c && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); set(+c.dataset.i, !bits[+c.dataset.i]); changed(); }
   });
 
-  show(win(`${m.members[who]}’s times`, '--cyan',
-    h('h2', { text: m.name }), h('p', { class: 'sub', text: meetingSummary(m) }),
+  async function save() {
+    if (saving) return;
+    saving = true;
+    status('Saving…', '');
+    const sent = GMS.toBits(bits);
+    const res = await api('PUT', `api/meetings/${encodeURIComponent(m.id)}/replies/${encodeURIComponent(state.me)}`, { bits: sent });
+    saving = false;
+    if (res.ok) {
+      state.replies[state.me] = sent;
+      state.dirty = GMS.toBits(bits) !== sent;   // still dirty if they kept clicking while it saved
+      status(); renderResults();
+    } else if (res.status === 404) {
+      state.dirty = false; refresh();
+      status(res.data.error, 'failed');
+    } else {
+      status(res.status === 0 ? 'Can’t reach the server. Your changes are not saved yet.' : res.data.error, 'failed');
+    }
+  }
+
+  return [
+    h('p', { class: 'me' }, `You’re ${me.name} · `,
+      h('button', { class: 'linkbtn', type: 'button', text: 'not you?', onclick: () => {
+        if (state.dirty && !confirm('You have unsaved changes. Switch names anyway?')) return;
+        store.set(m.id, null); state.me = null; state.bits = null; state.dirty = false; viewMeeting();
+      } })),
     h('p', { text: 'Tap the hours you’re free, or press and drag across many.' }),
     g.node,
-    h('div', { class: 'actions' },
-      h('button', { class: 'btn', type: 'button', text: 'Done', onclick: () => viewReplyReady(who) }),
-      h('button', { class: 'btn ghost', type: 'button', text: 'Not me', onclick: viewPick }),
-      counter)));
+    h('div', { class: 'savebar' }, saveBtn, saveState, counter),
+  ];
 }
 
-function viewReplyReady(who) {
-  const m = state.meeting;
-  const t = Math.floor(Date.now() / 1000);
-  const link = pageUrl(GMS.buildHash(m, [{ who, bits: state.bits, t }]));
-  show(win('reply ready', '--gold',
-    h('h2', { text: `Thanks, ${m.members[who]}!` }),
-    h('p', { text: 'Paste this link in your group chat so the organizer can add your times.' }),
-    copyRow(link),
-    h('div', { class: 'actions' },
-      h('button', { class: 'btn ghost', type: 'button', text: 'Change my times', onclick: () => viewReply(who) }),
-      h('button', { class: 'btn ghost', type: 'button', text: 'Back to the invite', onclick: viewPick }))));
-}
-
-/* ---------- Results ---------- */
-function viewResults(flash) {
+function renderResults() {
+  if (!resultsSlot) return;
   const m = state.meeting, total = m.members.length;
-  const replied = new Set(state.replies.map(r => r.who));
-  const waiting = m.members.filter((_, i) => !replied.has(i));
-  if (state.replies.length) setHash(GMS.buildHash(m, state.replies));
+  const replied = m.members.filter(x => state.replies[x.id]);
+  const waiting = m.members.filter(x => !state.replies[x.id]).map(x => x.name);
+  const status = h('p', { class: 'status' }, `${replied.length} of ${total} replied`,
+    h('span', { class: 'wait', text: waiting.length ? ` · Waiting on: ${waiting.join(', ')}` : ' · Everyone’s in!' }));
 
-  // Status: who replied, who the group is waiting on.
-  const status = h('p', { class: 'status' }, `${replied.size} of ${total} replied`,
-    waiting.length ? h('span', { class: 'wait', text: ` · Waiting on: ${waiting.join(', ')}` })
-                   : h('span', { class: 'wait', text: ' · Everyone’s in!' }));
-
-  // Paste box for reply links.
-  const box = h('textarea', { placeholder: 'Paste reply links from the group chat here. Several at once is fine.',
-    'aria-label': 'Reply links', style: 'min-height:90px' });
-  const add = () => {
-    const got = GMS.readPastedLinks(box.value, m);
-    state.replies = GMS.mergeReplies(state.replies, got.replies);
-    const found = got.replies.length;
-    viewResults({ errors: got.errors,
-      ok: found ? `Added ${found} repl${found === 1 ? 'y' : 'ies'}.` :
-        got.errors.length ? '' : 'No reply links found in that text.' });
-  };
-  const feedback = flash ? [
-    flash.ok ? h('p', { class: 'hint', role: 'status', text: flash.ok }) : null,
-    flash.errors?.length ? h('ul', { class: 'errlist', role: 'alert' },
-      flash.errors.map(e => h('li', { text: e }))) : null] : [];
-
-  // Best times.
   const best = GMS.bestTimes(m, state.replies);
   const bestList = best.length
     ? h('ol', { class: 'best' }, best.map(b => h('li', { class: b.missing.length ? '' : 'everyone' },
@@ -600,10 +577,10 @@ function viewResults(flash) {
           h('div', { class: 'when', text: `${longDate(b.date)} · ${hourLabel(b.startHour)}–${hourLabel(b.endHour)}` }),
           h('div', { class: 'who', text: b.missing.length ? `Missing: ${b.missing.join(', ')}` : 'Everyone can make it' })),
         h('span', { class: 'num', text: `${b.free.length}/${total}` }))))
-    : h('p', { class: 'hint', text: 'No free hours yet. Paste some reply links above.' });
+    : h('p', { class: 'hint', text: 'No free hours yet. Results show up here as people save.' });
 
-  // Heat grid: darker pink = more people free, gold outline = everyone.
   const { freeBy } = GMS.tally(m, state.replies), per = GMS.hoursPerDay(m), dates = GMS.dateList(m);
+  const names = m.members.map(x => x.name);
   const g = buildGrid(m, {});
   const detail = h('p', { class: 'detail', 'aria-live': 'polite', text: 'Tap a box to see who’s free.' });
   g.cells.forEach((cell, i) => {
@@ -614,54 +591,92 @@ function viewResults(flash) {
     cell.classList.toggle('all', k === total);
     if (k) cell.textContent = k;
     const day = Math.floor(i / per), hr = m.startHour + i % per;
-    const missing = m.members.filter(x => !freeBy[i].includes(x));
+    const missing = names.filter(x => !freeBy[i].includes(x));
     const text = `${longDate(dates[day])}, ${hourLabel(hr)}–${hourLabel(hr + 1)}: ` +
-      (k ? `${freeBy[i].join(', ')} free` : 'nobody free') +
-      (k && missing.length ? ` · Missing: ${missing.join(', ')}` : '');
+      (k ? `${freeBy[i].join(', ')} free` : 'nobody free') + (k && missing.length ? ` · Missing: ${missing.join(', ')}` : '');
     cell.setAttribute('aria-label', text);
-    const pick = () => {
-      g.cells.forEach(c => c.classList.remove('sel'));
-      cell.classList.add('sel'); detail.textContent = text;
-    };
+    const pick = () => { g.cells.forEach(c => c.classList.remove('sel')); cell.classList.add('sel'); detail.textContent = text; };
     cell.addEventListener('click', pick);
     cell.addEventListener('mouseenter', pick);
   });
 
-  show(
-    win('results', '--pink',
-      h('h2', { text: m.name }), h('p', { class: 'sub', text: meetingSummary(m) }),
-      status,
-      h('label', { text: 'Add replies' }), box, ...feedback,
-      h('div', { class: 'actions', style: 'margin-top:12px' },
-        h('button', { class: 'btn', type: 'button', text: 'Add replies', onclick: add }))),
-    win('best times', '--gold', bestList),
-    win('everyone’s hours', '--cyan',
+  resultsSlot.replaceChildren(
+    win('best times', '--gold', status, bestList),
+    win('everyone’s hours', '--pink',
       h('div', { class: 'legend' }, h('span', { text: 'fewer free' }), h('span', { class: 'ramp' }),
         h('span', { text: 'more free' }), h('span', { class: 'allkey' }), h('span', { text: 'everyone' })),
-      g.node, detail),
-    win('nudge the group', '--pink',
-      h('p', { text: 'Still waiting on people? Re-share the invite link in the chat.' }),
-      copyRow(pageUrl(GMS.buildHash(m, []))),
-      h('p', { class: 'hint', text: 'Bookmark this page to keep these results. They live in the link.' })));
+      g.node, detail,
+      h('p', { class: 'hint', text: 'Updates by itself every few seconds.' })));
+}
+
+function viewOrganizer() {
+  const m = state.meeting;
+  const msg = h('p', { class: 'err', role: 'alert' });
+  const ok = h('p', { class: 'ok', role: 'status' });
+  async function change(body, done) {
+    msg.textContent = ''; ok.textContent = '';
+    const res = await api('PATCH', `api/meetings/${encodeURIComponent(m.id)}`, body, state.adminKey);
+    if (!res.ok) { msg.textContent = res.data.error; return; }
+    state.meeting = res.data.meeting;
+    if (body.removeMember) delete state.replies[body.removeMember];
+    viewMeeting();
+    if (done) document.querySelector('.organizer .ok').textContent = done;
+  }
+  const nameInput = h('input', { value: m.name, maxlength: GMS.LIMITS.name, 'aria-label': 'Meeting name' });
+  const addInput = h('input', { maxlength: GMS.LIMITS.member, placeholder: 'Name', 'aria-label': 'New member name' });
+  const panel = win('organizer', '--gold',
+    h('p', { class: 'hint', text: 'Only you see this panel, because you opened the organizer link.' }),
+    h('h3', { text: 'Group link' }), copyRow(groupLink(m), 'Group link'),
+    h('h3', { text: 'Rename' }),
+    h('div', { class: 'inline' }, nameInput,
+      h('button', { class: 'btn ghost', type: 'button', text: 'Rename',
+        onclick: () => change({ name: nameInput.value }, 'Renamed.') })),
+    h('h3', { text: 'People' }),
+    h('ul', { class: 'memberlist' }, m.members.map(mem => h('li', {},
+      h('span', { text: mem.name + (state.replies[mem.id] ? ' ✓' : '') }),
+      h('button', { class: 'btn ghost small', type: 'button', text: 'Remove',
+        onclick: () => {
+          if (confirm(`Remove ${mem.name}? Their saved hours will be deleted.`))
+            change({ removeMember: mem.id }, `Removed ${mem.name}.`);
+        } })))),
+    h('div', { class: 'inline' }, addInput,
+      h('button', { class: 'btn ghost', type: 'button', text: 'Add person',
+        onclick: () => change({ addMember: addInput.value }, `Added ${addInput.value.trim()}.`) })),
+    msg, ok);
+  panel.classList.add('organizer');
+  return panel;
 }
 
 /* ---------- Routing ---------- */
-function route() {
-  const hash = location.hash;
-  if (!hash || hash === '#') return viewCreate();
-  try {
-    const got = GMS.parseHash(hash);
-    state.meeting = got.meeting; state.replies = got.replies;
-  } catch (e) {
-    if (e.name !== 'LinkError') throw e;
-    state.notice = 'That invite link looks broken. Ask for a fresh one, or set up a new meeting below.';
-    setHash('');
-    return viewCreate();
+async function route() {
+  const q = new URLSearchParams(location.search);
+  const id = q.get('m');
+  if (!id) return viewCreate();
+  show(win('loading', '--cyan', h('p', { class: 'hint', text: 'Loading the meeting…' })));
+  const key = /^[\w-]{1,100}$/.test(q.get('admin') || '') ? q.get('admin') : '';   // odd keys are just wrong
+  const res = await api('GET', `api/meetings/${encodeURIComponent(id)}`, null, key);
+  if (res.status === 404) {
+    history.replaceState(null, '', baseUrl());
+    return viewCreate(res.data.error);
   }
-  return state.replies.length ? viewResults() : viewPick();
+  if (!res.ok) {
+    return show(win('can’t load', '--pink', h('p', { class: 'notice', role: 'alert', text: res.data.error || OFFLINE }),
+      h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', text: 'Try again', onclick: route }))));
+  }
+  state.meeting = res.data.meeting; state.replies = res.data.replies;
+  state.adminKey = res.data.isAdmin ? key : '';   // a wrong key just opens the group page
+  state.me = store.get(id); state.bits = null; state.dirty = false;
+  viewMeeting();
 }
-window.addEventListener('hashchange', route);
-route();
+window.addEventListener('popstate', route);
+if (location.protocol === 'file:') {
+  show(win('start the server', '--pink',
+    h('p', { text: 'This page needs its server. In a terminal, in this folder, run:' }),
+    h('pre', { text: 'python3 server.py' }),
+    h('p', { text: 'Then open http://localhost:8000' })));
+} else if (!window.frameElement) {   // tests.html loads this page in a frame; don't route there
+  route();
+}
 </script>
 </body>
 </html>
