@@ -93,6 +93,15 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(body["meeting"]["name"], "Project sync")
         self.assertEqual(body["replies"], {})
 
+    def test_get_says_whether_the_organizer_key_is_right(self):
+        made = self.create()
+        url = f"/api/meetings/{made['id']}"
+        _, plain = call(self.app, "GET", url)
+        _, wrong = call(self.app, "GET", url, headers={"X-Admin-Key": "wrong"})
+        _, right = call(self.app, "GET", url, headers={"X-Admin-Key": made["adminKey"]})
+        self.assertEqual([plain["isAdmin"], wrong["isAdmin"], right["isAdmin"]],
+                         [False, False, True])
+
     def test_unknown_meeting_is_404(self):
         status, body = call(self.app, "GET", "/api/meetings/doesnotexist")
         self.assertEqual(status, 404)
@@ -167,9 +176,10 @@ class ServerTest(unittest.TestCase):
 
     def test_add_duplicate_member_is_400(self):
         made = self.create()
-        status, _ = call(self.app, "PATCH", f"/api/meetings/{made['id']}",
-                         {"addMember": "SAM"}, {"X-Admin-Key": made["adminKey"]})
+        status, body = call(self.app, "PATCH", f"/api/meetings/{made['id']}",
+                            {"addMember": "SAM"}, {"X-Admin-Key": made["adminKey"]})
         self.assertEqual(status, 400)
+        self.assertEqual(body["error"], "Sam is already in this meeting.")
 
     def test_remove_member_keeps_everyone_elses_hours(self):
         made = self.create()

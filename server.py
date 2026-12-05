@@ -147,10 +147,15 @@ def create_meeting(db, body):
     return 201, {"id": meeting_id, "adminKey": admin_key, "meeting": meeting}
 
 
-def get_meeting(db, meeting_id):
-    _, meeting = load_meeting(db, meeting_id)
+def is_admin(row, admin_key):
+    return bool(admin_key) and hmac.compare_digest(admin_key, row["admin_key"])
+
+
+def get_meeting(db, meeting_id, admin_key):
+    row, meeting = load_meeting(db, meeting_id)
     rows = db.execute("SELECT member_id, bits FROM replies WHERE meeting_id = ?", (meeting_id,))
-    return 200, {"meeting": meeting, "replies": {r["member_id"]: r["bits"] for r in rows}}
+    return 200, {"meeting": meeting, "replies": {r["member_id"]: r["bits"] for r in rows},
+                 "isAdmin": is_admin(row, admin_key)}
 
 
 def save_reply(db, meeting_id, member_id, body):
@@ -168,7 +173,7 @@ def save_reply(db, meeting_id, member_id, body):
 
 def change_meeting(db, meeting_id, body, admin_key):
     row, meeting = load_meeting(db, meeting_id)
-    if not admin_key or not hmac.compare_digest(admin_key, row["admin_key"]):
+    if not is_admin(row, admin_key):
         raise HttpError(403, "Only the organizer link can change this meeting.")
     names = [m["name"] for m in meeting["members"]]
 
@@ -182,8 +187,9 @@ def change_meeting(db, meeting_id, body, admin_key):
         new = clean_member_name(body["addMember"])
         if not new or len(new) > LIMITS["member"]:
             raise HttpError(400, f"A name needs 1 to {LIMITS['member']} characters.")
-        if new.lower() in {n.lower() for n in names}:
-            raise HttpError(400, f"{new} is already in this meeting.")
+        same = [n for n in names if n.lower() == new.lower()]
+        if same:
+            raise HttpError(400, f"{same[0]} is already in this meeting.")
         if len(names) >= LIMITS["max_members"]:
             raise HttpError(400, f"Up to {LIMITS['max_members']} people per meeting.")
         db.execute("INSERT INTO members VALUES (?,?,?,?)",
@@ -254,7 +260,7 @@ def make_app(db_path):
                 if method == "POST" and not meeting_id:
                     status, payload = create_meeting(db, read_json(environ))
                 elif method == "GET" and meeting_id and not member_id:
-                    status, payload = get_meeting(db, meeting_id)
+                    status, payload = get_meeting(db, meeting_id, environ.get("HTTP_X_ADMIN_KEY", ""))
                 elif method == "PUT" and member_id:
                     status, payload = save_reply(db, meeting_id, member_id, read_json(environ))
                 elif method == "PATCH" and meeting_id and not member_id:
