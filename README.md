@@ -2,35 +2,37 @@
 
 > **Students in group projects and friend groups** waste time **going back
 > and forth in group chats to find a time everyone is free**. The smallest
-> version is **one web page** that **turns everyone's shared availability
-> links into a grid of the best meeting times**.
+> version is **one web page** where **everyone marks their free hours on one
+> shared link and sees the best meeting times**.
 
-![Results for a 5-person group: best times, who is missing, and a grid shaded by how many people are free](screenshot.png)
+![A meeting page: who has replied, the best times with who is missing, and a grid shaded by how many people are free](screenshot.png)
 
 ## How it works
 
 1. **Create.** The organizer enters a meeting name, dates, hours, and the
-   names of everyone in the group. The page gives back an **invite link**.
-   Post it in the group chat.
-2. **Reply.** Everyone opens the invite link, picks their name, and taps or
-   drags across the hours they're free ("all day" fills a whole date). The
-   page gives back a **reply link**. Post it in the group chat.
-3. **Results.** The organizer pastes the reply links into the page (the
-   whole chat message is fine). The page shows who it is still waiting on,
+   names of everyone in the group. The page gives back two links:
+   - a **group link** to post in the group chat
+   - a private **organizer link** to keep (it can rename the meeting and
+     add or remove people)
+2. **Mark.** Everyone opens the group link, taps their name, drags across
+   the hours they're free ("all day" fills a whole date), and clicks
+   **Save**. Their browser remembers who they are next time.
+3. **See.** Under the grid, everyone sees who the group is still waiting on,
    the best times with who is missing from each, and a grid of everyone's
-   hours.
+   hours. It updates by itself every few seconds.
 
-All meeting data travels inside the links, after the `#`. There is no
-server, no account, and no database.
+No accounts and no app to install. Meetings are saved in a small database
+file on the server.
 
 ## Prerequisites
 
-- A web browser (Chrome, Safari, Firefox, or Edge)
-- Python 3, optional, to run a local server and the tests. Check with:
+- Python 3.10 or newer (nothing else to install). Check with:
 
 ```bash
 python3 --version
 ```
+
+- A web browser (Chrome, Safari, Firefox, or Edge)
 
 ## Run it
 
@@ -44,69 +46,122 @@ git clone https://github.com/eshaalrahim/group-meeting-scheduler.git
 cd group-meeting-scheduler
 ```
 
-Then either double-click `index.html`, or start a local server:
+Start the server:
 
 ```bash
-python3 -m http.server
+python3 server.py
 ```
 
-and open `http://localhost:8000` in your browser. Stop the server with
-`Ctrl+C`.
+Open `http://localhost:8000` in your browser. Stop the server with
+`Ctrl+C` in the terminal.
 
-To try it alone on one computer:
+### Try it alone on one computer
 
-1. Create a meeting and click **Add my own times**.
-2. Pick a name, mark some hours, click **Done**, then **Copy** the reply
-   link and paste it somewhere (a notes app is fine).
-3. Click **Back to the invite**, pick a different name, and repeat.
-4. Click **Back to the invite**, then **See results**, and paste all the
-   reply links into the box.
+Your browser remembers which name you picked, so to act as several people:
 
-## Share it with a real group
-
-The links point at wherever the page is open. A link to `localhost` or to a
-file on your laptop only works on your laptop. To use it with friends on
-their own phones, put the page online for free with GitHub Pages:
-
-1. On GitHub, open the repo's **Settings → Pages**.
-2. Under **Branch**, pick `main` and `/ (root)`, then **Save**.
-3. After a minute, open `https://eshaalrahim.github.io/group-meeting-scheduler/`
-   and create the meeting there.
+1. Create a meeting with a few names. Click **Got it**.
+2. Tap a name, mark some hours, and click **Save**.
+3. Click **not you?**, tap a different name, mark hours, and **Save**.
+4. Watch the best times and the grid change. A second browser window
+   (or a private window) also works as another person.
 
 ## Settings and defaults
 
-Everything is set in the create form. Nothing needs a settings file.
+Meeting settings are chosen in the create form:
 
 | Setting | Default | Allowed |
 | --- | --- | --- |
 | Meeting name | none, required | up to 60 characters |
 | Dates | 5 days, starting tomorrow | 1 to 14 days |
-| Hours to consider | 9am to 9pm | any whole hours, start before end |
+| Hours to consider | 9am to 9pm | whole hours, start before end |
 | Group members | none, required | 2 to 20 different names, up to 40 characters each |
 | Box size | 1 hour | fixed |
 | Time zone | your device's | everyone is assumed to be in the same one |
 
+Server settings are environment variables:
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `PORT` | `8000` | The port the local server listens on |
+| `DB_PATH` | `meetings.db` next to `server.py` | Where meetings are saved |
+
+Example: `PORT=9000 python3 server.py`. There are no secrets or API keys.
+Meetings are deleted automatically 60 days after their last date.
+
 ## When something goes wrong
 
-The page never crashes on bad input. It shows a short message instead:
+Bad input never crashes the page or the server. You get a short message:
 
-- A reply link that was cut off or mistyped: "That link looks broken. Ask
-  them to copy it again." The other pasted links still load.
-- A reply link from a different meeting: "That reply is for a different
-  meeting."
-- A broken invite link: a message, then a fresh create form.
-- A form mistake (no name, end date before start date, a repeated member
-  name): a message next to that field.
+- A mistake in the create form: a message next to that field.
+- A meeting link that doesn't exist: "We couldn't find that meeting. Check
+  the link." and a fresh create form.
+- The server can't be reached while saving: "Can't reach the server. Your
+  changes are not saved yet." Your marks stay, so you can click **Save**
+  again.
+- The organizer removed you while your page was open: a message, then the
+  name list.
+- An organizer link with the wrong key: it opens as a normal group page.
 
 ## Run the tests
 
-Start the local server as above, then open
-`http://localhost:8000/tests.html`. The page lists every check and ends
-with **ALL PASS** when everything works.
+Server tests (Python's built-in `unittest`):
+
+```bash
+python3 -m unittest -v
+```
+
+Browser tests: with the server running, open
+`http://localhost:8000/tests.html`. It ends with **ALL PASS** when everything
+works.
+
+## Put it online (optional)
+
+To let friends use it from their own phones, host it for free on
+[PythonAnywhere](https://www.pythonanywhere.com), which keeps the database
+file between restarts.
+
+1. Create a free **Beginner** account. Your site will be
+   `https://YOURNAME.pythonanywhere.com`.
+2. Open **Consoles → Bash** and run:
+
+   ```bash
+   git clone https://github.com/eshaalrahim/group-meeting-scheduler.git
+   ```
+
+3. Open **Web → Add a new web app → Manual configuration**, and pick the
+   newest Python version offered.
+4. On the **Web** tab, click the **WSGI configuration file** link. Replace
+   everything in it with this, changing `YOURNAME` to your username:
+
+   ```python
+   import os
+   import sys
+
+   path = "/home/YOURNAME/group-meeting-scheduler"
+   if path not in sys.path:
+       sys.path.insert(0, path)
+   os.environ["DB_PATH"] = "/home/YOURNAME/meetings.db"
+
+   from server import app as application
+   ```
+
+5. Click **Save**, go back to the **Web** tab, and click **Reload**.
+6. Open `https://YOURNAME.pythonanywhere.com`.
+
+To update the site after you change the code, run this in a PythonAnywhere
+Bash console, then click **Reload** on the **Web** tab:
+
+```bash
+cd ~/group-meeting-scheduler && git pull
+```
+
+Free sites stay up for 3 months at a time. PythonAnywhere emails you before
+then; click **Run until 3 months from today** on the **Web** tab to keep it
+running.
 
 ## More
 
-- [SPEC.md](SPEC.md): what the first version does and does not do
+- [SPEC.md](SPEC.md): what this version does and does not do
 - [AGENTS.md](AGENTS.md): rules for AI coding agents in this repo
-- [Design](docs/superpowers/specs/2026-12-02-group-meeting-scheduler-design.md)
-  and [build plan](docs/superpowers/plans/2026-12-02-group-meeting-scheduler.md)
+- [Design](docs/superpowers/specs/2026-12-04-shared-server-design.md) and
+  [build plan](docs/superpowers/plans/2026-12-04-shared-server.md)
