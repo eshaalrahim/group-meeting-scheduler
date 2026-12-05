@@ -3,3 +3,6 @@ node_modules/
 .DS_Store
 PROJECT_CONTEXT.md
 .superpowers/
+meetings.db
+meetings.db-*
+__pycache__/
