@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
 <title>Group Meeting Scheduler</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -485,10 +486,11 @@ function yourTimes() {
     g.cells[i].setAttribute('aria-pressed', v);
   }
   function changed() { state.dirty = true; status(); }
+  let saving = false;   // one save at a time, so an older save can never land last
   function status(text, cls) {
     const k = bits.filter(Boolean).length;
     counter.textContent = `${k} hour${k === 1 ? '' : 's'} marked`;
-    saveBtn.disabled = !state.dirty;
+    saveBtn.disabled = saving || !state.dirty;
     if (text) { saveState.textContent = text; saveState.className = 'state ' + cls; return; }
     if (state.dirty) { saveState.textContent = 'Not saved yet'; saveState.className = 'state unsaved'; }
     else if (state.replies[state.me]) { saveState.textContent = 'Saved ✓'; saveState.className = 'state saved'; }
@@ -530,10 +532,12 @@ function yourTimes() {
   });
 
   async function save() {
-    saveBtn.disabled = true;
+    if (saving) return;
+    saving = true;
     status('Saving…', '');
     const sent = GMS.toBits(bits);
     const res = await api('PUT', `api/meetings/${encodeURIComponent(m.id)}/replies/${encodeURIComponent(state.me)}`, { bits: sent });
+    saving = false;
     if (res.ok) {
       state.replies[state.me] = sent;
       state.dirty = GMS.toBits(bits) !== sent;   // still dirty if they kept clicking while it saved
@@ -542,7 +546,6 @@ function yourTimes() {
       state.dirty = false; refresh();
       status(res.data.error, 'failed');
     } else {
-      saveBtn.disabled = false;
       status(res.status === 0 ? 'Can’t reach the server. Your changes are not saved yet.' : res.data.error, 'failed');
     }
   }
@@ -650,7 +653,8 @@ async function route() {
   const id = q.get('m');
   if (!id) return viewCreate();
   show(win('loading', '--cyan', h('p', { class: 'hint', text: 'Loading the meeting…' })));
-  const res = await api('GET', `api/meetings/${encodeURIComponent(id)}`, null, q.get('admin'));
+  const key = /^[\w-]{1,100}$/.test(q.get('admin') || '') ? q.get('admin') : '';   // odd keys are just wrong
+  const res = await api('GET', `api/meetings/${encodeURIComponent(id)}`, null, key);
   if (res.status === 404) {
     history.replaceState(null, '', baseUrl());
     return viewCreate(res.data.error);
@@ -660,7 +664,7 @@ async function route() {
       h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', text: 'Try again', onclick: route }))));
   }
   state.meeting = res.data.meeting; state.replies = res.data.replies;
-  state.adminKey = res.data.isAdmin ? q.get('admin') : '';   // a wrong key just opens the group page
+  state.adminKey = res.data.isAdmin ? key : '';   // a wrong key just opens the group page
   state.me = store.get(id); state.bits = null; state.dirty = false;
   viewMeeting();
 }

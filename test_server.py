@@ -22,7 +22,10 @@ def call(app, method, path, body=None, headers=None, raw=None):
            "CONTENT_LENGTH": str(len(data)), "CONTENT_TYPE": "application/json",
            "wsgi.input": io.BytesIO(data)}
     for k, v in (headers or {}).items():
-        env["HTTP_" + k.upper().replace("-", "_")] = v
+        if k.lower() == "content-length":
+            env["CONTENT_LENGTH"] = v
+        else:
+            env["HTTP_" + k.upper().replace("-", "_")] = v
     setup_testing_defaults(env)
     got = {}
 
@@ -101,6 +104,21 @@ class ServerTest(unittest.TestCase):
         _, right = call(self.app, "GET", url, headers={"X-Admin-Key": made["adminKey"]})
         self.assertEqual([plain["isAdmin"], wrong["isAdmin"], right["isAdmin"]],
                          [False, False, True])
+
+    def test_non_ascii_organizer_key_is_just_wrong(self):
+        made = self.create()
+        url = f"/api/meetings/{made['id']}"
+        status, body = call(self.app, "GET", url, headers={"X-Admin-Key": "é"})
+        self.assertEqual((status, body["isAdmin"]), (200, False))
+        status, _ = call(self.app, "PATCH", url, {"name": "x"}, {"X-Admin-Key": "é"})
+        self.assertEqual(status, 403)
+
+    def test_negative_content_length_is_refused(self):
+        env_body = b'{"name": "x"}'
+        status, body = call(self.app, "POST", "/api/meetings", raw=env_body,
+                            headers={"Content-Length": "-1"})
+        self.assertEqual(status, 400)
+        self.assertEqual(body["error"], "The server couldn't read that request.")
 
     def test_unknown_meeting_is_404(self):
         status, body = call(self.app, "GET", "/api/meetings/doesnotexist")
@@ -199,6 +217,14 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(status, 404)
         self.assertIn("error", err)
         self.assertIn(sam, [x["id"] for x in got["meeting"]["members"]])
+
+    def test_odd_remove_values_are_refused_not_crashing(self):
+        made = self.create()
+        for value in ([], {}, 7, None):
+            status, body = call(self.app, "PATCH", f"/api/meetings/{made['id']}",
+                                {"removeMember": value}, {"X-Admin-Key": made["adminKey"]})
+            self.assertEqual(status, 404, value)
+            self.assertIn("error", body)
 
     def test_cannot_remove_below_two_members(self):
         made = self.create(members=["Ana", "Sam"])

@@ -148,7 +148,9 @@ def create_meeting(db, body):
 
 
 def is_admin(row, admin_key):
-    return bool(admin_key) and hmac.compare_digest(admin_key, row["admin_key"])
+    # Compare bytes: compare_digest refuses non-ASCII text, and any odd key is just wrong.
+    return bool(admin_key) and hmac.compare_digest(
+        admin_key.encode("utf-8", "replace"), row["admin_key"].encode())
 
 
 def get_meeting(db, meeting_id, admin_key):
@@ -199,7 +201,7 @@ def change_meeting(db, meeting_id, body, admin_key):
 
     if "removeMember" in body:
         gone = body["removeMember"]
-        if gone not in {m["id"] for m in meeting["members"]}:
+        if not isinstance(gone, str) or gone not in {m["id"] for m in meeting["members"]}:
             raise HttpError(404, "That person isn't in this meeting.")
         if len(names) - 1 < LIMITS["min_members"]:
             raise HttpError(400, "A meeting needs at least 2 people.")
@@ -214,7 +216,9 @@ def read_json(environ):
     try:
         length = int(environ.get("CONTENT_LENGTH") or 0)
     except ValueError:
-        length = 0
+        length = -1
+    if length < 0:
+        raise HttpError(400, "The server couldn't read that request.")
     if length > MAX_BODY:
         raise HttpError(413, "That request is too big.")
     try:
@@ -253,6 +257,8 @@ def make_app(db_path):
         db = connect(db_path)
         try:
             with db:   # one transaction per request: all of it saves, or none of it
+                if method in ("POST", "PUT", "PATCH"):
+                    db.execute("BEGIN IMMEDIATE")   # one change at a time, so checks stay true
                 m = re.fullmatch(r"/api/meetings(?:/([\w-]+)(?:/replies/([\w-]+))?)?", path)
                 if not m:
                     raise HttpError(404, "Not found.")
